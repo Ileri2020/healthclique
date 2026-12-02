@@ -277,11 +277,13 @@ export function ProductCard({
         <Card
           className={cn(
             `
-              relative w-full overflow-clip rounded-lg py-0 transition-all
-              duration-200 ease-in-out shadow-md m-1 flex
+              relative mx-auto w-full overflow-clip rounded-lg py-0 transition-all
+              duration-200 ease-in-out shadow-md my-1 flex
             `,
             // horizontal on mobile, switches to vertical at md+
-            orientation === "horizontal" ? "flex-row md:flex-col" : "flex-col",
+            orientation === "horizontal"
+              ? "flex-row max-w-[560px] max-h-[320px] md:flex-col md:max-w-[320px] md:max-h-[600px]"
+              : "flex-col max-w-[320px] max-h-[600px]",
             isHovered && "ring-1 ring-primary/20"
           )}
           onMouseEnter={() => setIsHovered(true)}

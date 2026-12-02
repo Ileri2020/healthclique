@@ -65,6 +65,7 @@ type UnstockedProduct = {
   name: string
   lastSalePrice: number
   revenue: number
+  estimatedProfit: number
 }
 type AnalyticsData = {
   daily: DailyPoint[]
@@ -78,6 +79,7 @@ type AnalyticsData = {
     customers: number
     revenue: number
     grossProfit: number
+    estimatedZeroCostProfit?: number
     expenses: number
     netProfit: number
     stockUnits: number
@@ -435,7 +437,9 @@ export default function InventoryAnalyticsPage() {
         </div>
         <div className="rounded-xl border bg-card p-5">
           <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Gross profit</div>
-          <div className="mt-1 text-[10px] text-muted-foreground">Revenue minus cost of goods sold (skips unstocked items)</div>
+          <div className="mt-1 text-[10px] text-muted-foreground">
+            Revenue minus COGS (includes {loading ? "…" : money(summary?.estimatedZeroCostProfit ?? 0)} est. 0.3/1.3 profit on 0-cost items)
+          </div>
           <div className={`mt-2 text-3xl font-semibold ${!loading && (summary?.grossProfit ?? 0) < 0 ? "text-red-600" : ""}`}>
             {loading ? "—" : money(summary?.grossProfit ?? 0)}
           </div>
@@ -490,7 +494,7 @@ export default function InventoryAnalyticsPage() {
           )}
         </ChartPanel>
 
-        <ChartPanel title="Daily profit" description="Gross profit (revenue − COGS) and net profit (gross − expenses) per day.">
+        <ChartPanel title="Daily profit" description="Gross profit (revenue − COGS, with 0-cost items estimated at 0.3/1.3 markup) and net profit (gross − expenses) per day.">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3">
             <div>
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total net profit · {appliedRangeLabel}</p>
@@ -791,7 +795,7 @@ export default function InventoryAnalyticsPage() {
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               These products were sold during this period but have no recorded stock intake or cost price (cost = ₦0).
-              Their sales are excluded from gross and net profit calculations to keep your profit accurate.
+              Their profit is included in gross and net profit using an estimated excess 0.3 of the 1.3 markup (revenue × 0.3 ÷ 1.3).
               Use the <strong>Merge</strong> button to merge any duplicates into a recognized stocked product.
             </p>
           </div>
@@ -816,13 +820,14 @@ export default function InventoryAnalyticsPage() {
                 <TableHead className="text-xs">Product Name</TableHead>
                 <TableHead className="text-xs">Last Sold Unit Sales Price</TableHead>
                 <TableHead className="text-right text-xs">Revenue Generated</TableHead>
+                <TableHead className="text-right text-xs">Est. Profit (0.3/1.3)</TableHead>
                 <TableHead className="w-28 text-right text-xs">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
                     <div className="flex items-center justify-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Loading unstocked products…
@@ -831,7 +836,7 @@ export default function InventoryAnalyticsPage() {
                 </TableRow>
               ) : unstockedProducts.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
                     {unstockedSearch ? "No matching unstocked products found." : "No unstocked products found in this date range. All sold items have recorded cost prices!"}
                   </TableCell>
                 </TableRow>
@@ -842,6 +847,9 @@ export default function InventoryAnalyticsPage() {
                     <TableCell className="font-medium text-foreground">{product.name}</TableCell>
                     <TableCell className="text-sm font-semibold">{money(product.lastSalePrice)}</TableCell>
                     <TableCell className="text-right text-sm font-semibold">{money(product.revenue)}</TableCell>
+                    <TableCell className="text-right text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                      {money(product.estimatedProfit ?? (product.revenue - product.revenue / 1.3))}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Button
                         type="button"
@@ -1012,7 +1020,7 @@ export default function InventoryAnalyticsPage() {
 
       <p className="text-xs text-muted-foreground">
         Stock reflects recorded purchases minus recorded sales; products with negative stock may indicate missing intake history.
-        Gross profit deducts cost of goods sold using the latest recorded stock cost-per-piece on or before each sale, and skips products with ₦0 cost price.
+        Gross profit deducts cost of goods sold using the latest recorded stock cost-per-piece on or before each sale; for products with ₦0 cost price, profit is estimated as the 0.3 excess of a 1.3 markup (revenue × 0.3 / 1.3).
         Net profit further deducts expenses recorded in the expenses ledger, including shared expenses prorated over their date spans.
       </p>
     </main>

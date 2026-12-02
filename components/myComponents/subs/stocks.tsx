@@ -24,7 +24,7 @@ const ITEMS_PER_PAGE = 30;
 
 const Stocks = () => {
   const searchParams = useSearchParams();
-  const categoryFilter = searchParams.get("category");
+  const categoryFilter = searchParams.get("categoryName") ?? searchParams.get("category");
   const concernFilter = searchParams.get("concern"); // ✅ NEW: health concern filter
   const brandFilter = searchParams.get("brand");
   const isFeatured = searchParams.get("featured") === "true";
@@ -48,6 +48,7 @@ const Stocks = () => {
 
   const fetchProducts = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       let url = '/api/dbhandler?model=product&include=category,brand,stock';
       
@@ -59,31 +60,13 @@ const Stocks = () => {
          url += `&requireImages=true&requirePrice=true`;
       }
 
-      if (isFeatured || isDiscounted) {
-        url += `&limit=5000`;
-        const res = await axios.get(url);
-        let data = res.data.data || res.data; // Handle potential format change just in case
+      if (isFeatured) url += '&featured=true';
+      if (isDiscounted) url += '&discounted=true';
+      url += `&pagination=true&limit=${ITEMS_PER_PAGE}&offset=${(currentPage - 1) * ITEMS_PER_PAGE}`;
 
-        if (isFeatured) {
-          const featRes = await axios.get('/api/dbhandler?model=featuredProduct&minimal=true');
-          const featIds = new Set(featRes.data.map((f: any) => f.productId));
-          data = data.filter((p: any) => featIds.has(p.id));
-        }
-
-        if (isDiscounted) {
-          const discRes = await axios.get('/api/heavily-discounted?admin=false');
-          const discIds = new Set(discRes.data.map((d: any) => d.productId));
-          data = data.filter((p: any) => discIds.has(p.id));
-        }
-
-        setProducts(data);
-        setTotalProducts(data.length);
-      } else {
-        url += `&pagination=true&limit=${ITEMS_PER_PAGE}&offset=${(currentPage - 1) * ITEMS_PER_PAGE}`;
-        const res = await axios.get(url);
-        setProducts(res.data.data);
-        setTotalProducts(res.data.total);
-      }
+      const res = await axios.get(url);
+      setProducts(res.data.data);
+      setTotalProducts(res.data.total);
     } catch (err) {
       console.error("Failed to fetch products", err);
       setError("Failed to load products. Please try again later.");
@@ -131,9 +114,7 @@ const Stocks = () => {
   // Pagination Logic
   const visibleProducts = products; // Already filtered by backend if not admin
   const totalPages = Math.ceil(totalProducts / ITEMS_PER_PAGE);
-  const currentItems = isFeatured || isDiscounted 
-    ? visibleProducts.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE)
-    : visibleProducts;
+  const currentItems = visibleProducts;
 
   const paginate = (pageNumber: number) => {
     setCurrentPage(pageNumber);

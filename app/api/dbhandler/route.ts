@@ -22,6 +22,40 @@ const PRICE_MARKUPS: Record<string, number> = {
   user: 1.3,
 };
 
+function getProductCardSelect(relations: string[] = ["category", "brand", "stock"]): any {
+  const select: Record<string, unknown> = {
+    id: true,
+    name: true,
+    price: true,
+    images: true,
+    regulatoryClassification: true,
+    requiresPrescription: true,
+    form: true,
+    numberPcs: true,
+    weight: true,
+  };
+  const requestedRelations = new Set(relations);
+
+  if (requestedRelations.has("category")) {
+    select.category = { select: { id: true, name: true } };
+  }
+  if (requestedRelations.has("brand")) {
+    select.brand = { select: { id: true, name: true } };
+  }
+  if (requestedRelations.has("stock")) {
+    select.stock = {
+      select: { addedQuantity: true, costPerProduct: true, pricePerProduct: true, createdAt: true },
+    };
+  }
+  if (requestedRelations.has("activeIngredients")) {
+    select.activeIngredients = { select: { id: true, name: true } };
+  }
+  if (requestedRelations.has("bulkPrices")) {
+    select.bulkPrices = { select: { id: true, quantity: true, price: true } };
+  }
+  return select;
+}
+
 // Centralized model mapping
 const modelMap: Record<string, any> = {
   cart: prisma.cart,
@@ -78,6 +112,8 @@ export async function GET(req: NextRequest) {
   const limit = parseInt(searchParams.get("limit") || "50");
   const offset = parseInt(searchParams.get("offset") || "0");
   const minimal = searchParams.get("minimal") === "true";
+  const card = searchParams.get("card") === "true";
+  const picker = searchParams.get("picker") === "true";
 
   if (!model || !modelMap[model]) return NextResponse.json({ error: "Invalid model" }, { status: 400 });
 
@@ -154,15 +190,17 @@ export async function GET(req: NextRequest) {
         return NextResponse.json(await prisma.featuredProduct.findMany({
           take: limit,
           skip: offset,
-          include: { 
-            product: { 
-              include: { 
-                category: true, 
-                stock: !minimal, 
-                reviews: false // Never load reviews for lists
-              } 
-            } 
-          },
+          include: card
+            ? { product: { select: getProductCardSelect() } }
+            : {
+                product: {
+                  include: {
+                    category: true,
+                    stock: !minimal,
+                    reviews: false // Never load reviews for lists
+                  }
+                }
+              },
         }));
       }
 
@@ -202,12 +240,23 @@ export async function GET(req: NextRequest) {
         const categoryName = searchParams.get("categoryName");
         const concern = searchParams.get("concern");
         const includeParams = searchParams.get("include")?.split(",");
+        const featuredOnly = searchParams.get("featured") === "true";
+        const discountedOnly = searchParams.get("discounted") === "true";
         
         const where: any = {};
         if (brand) where.brand = { name: { equals: brand.trim(), mode: 'insensitive' } };
         if (categoryId) where.categoryId = categoryId;
         if (categoryName) where.category = { name: { equals: categoryName.trim(), mode: 'insensitive' } };
         if (concern) where.category = { name: { equals: concern.trim(), mode: 'insensitive' } };
+        if (featuredOnly) where.Featured = { isNot: null };
+        if (discountedOnly) {
+          const visibilityFilter = isStaff
+            ? {}
+            : sessionUser?.id
+              ? { OR: [{ approved: true }, { creatorId: sessionUser.id }] }
+              : { approved: true };
+          where.heavilyDiscountedProducts = { some: visibilityFilter };
+        }
 
         const searchQuery = searchParams.get("query")?.trim();
         if (searchQuery) {
@@ -243,7 +292,11 @@ export async function GET(req: NextRequest) {
 
         const query = {
           where,
-          include: Object.keys(include).length > 0 ? include : undefined,
+          ...(picker
+            ? { select: { id: true, name: true } }
+            : card
+              ? { select: getProductCardSelect(includeParams ?? ["category", "brand", "stock"]) }
+              : { include: Object.keys(include).length > 0 ? include : undefined }),
           take: Math.min(limit, 5000), // Cap product fetch to 5000
           skip: offset,
           orderBy: { createdAt: 'desc' as const }

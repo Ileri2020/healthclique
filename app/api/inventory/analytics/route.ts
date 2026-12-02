@@ -276,8 +276,12 @@ export async function GET(request: Request) {
     }
 
     // 7. Accumulate revenue + COGS per day
-    // Also track products sold with no cost history (never stocked / cost = 0)
-    const unstockedMap = new Map<string, { name: string; lastSalePrice: number; lastDate: string; revenue: number }>()
+    // Also track products sold with no cost history (never stocked / cost = 0).
+    // For 0-cost products, estimate profit as the 0.3 excess of a 1.3 markup: revenue - (revenue / 1.3) = revenue * (0.3 / 1.3).
+    const ESTIMATED_MARKUP = 1.3
+    const estimateZeroCostProfit = (revenue: number) => revenue - revenue / ESTIMATED_MARKUP
+    let estimatedZeroCostProfitTotal = 0
+    const unstockedMap = new Map<string, { name: string; lastSalePrice: number; lastDate: string; revenue: number; estimatedProfit: number }>()
     const productSalesMap = new Map<string, ProductSalesTotals>()
     for (const inventory of allInventoriesForStock) {
       for (const productName of [
@@ -329,20 +333,31 @@ export async function GET(request: Request) {
         const history = productCostHistory.get(key) ?? []
         const saleCost = [...history].reverse().find((entry) => entry.date <= date) ?? history[0]
 
-        // Skip products with 0 cost price (never stocked) from profit and loss calculation.
-        // These are tracked separately in the unstockedProducts table.
+        // For products with 0 cost price (never stocked), include an estimated profit equal to
+        // the 0.3 excess of a 1.3 markup: revenue * (0.3 / 1.3), and still track them in unstockedProducts.
         if (!saleCost || saleCost.costPerPiece <= 0) {
-          // Still count sales revenue
           totals.revenue += revenue
+          const estimatedGrossProfit = estimateZeroCostProfit(revenue)
+          totals.grossProfit += estimatedGrossProfit
+          productTotals.grossProfit += estimatedGrossProfit
+          estimatedZeroCostProfitTotal += estimatedGrossProfit
+
           // Track last sold unit price for the unstocked products datatable
           const saleUnitPrice = (sale.price != null && sale.price > 0)
             ? sale.price
             : (soldPcs > 0 ? revenue / soldPcs : revenue)
           const existing = unstockedMap.get(key)
           if (!existing) {
-            unstockedMap.set(key, { name: sale.productName.trim(), lastSalePrice: saleUnitPrice, lastDate: date, revenue })
+            unstockedMap.set(key, {
+              name: sale.productName.trim(),
+              lastSalePrice: saleUnitPrice,
+              lastDate: date,
+              revenue,
+              estimatedProfit: estimatedGrossProfit,
+            })
           } else {
             existing.revenue += revenue
+            existing.estimatedProfit += estimatedGrossProfit
             if (date >= existing.lastDate) {
               existing.lastSalePrice = saleUnitPrice
               existing.lastDate = date
@@ -501,12 +516,13 @@ export async function GET(request: Request) {
       stockPurchases,
       stockPurchasesByDate,
       unstockedProducts: Array.from(unstockedMap.values())
-        .map(({ name, lastSalePrice, revenue }) => ({ name, lastSalePrice, revenue }))
+        .map(({ name, lastSalePrice, revenue, estimatedProfit }) => ({ name, lastSalePrice, revenue, estimatedProfit }))
         .sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name)),
       summary: {
         customers: daily.reduce((s, d) => s + d.customers, 0),
         revenue: totalRevenue,
         grossProfit: totalGrossProfit,
+        estimatedZeroCostProfit: estimatedZeroCostProfitTotal,
         expenses: totalExpenses,
         netProfit: totalNetProfit,
         // Legacy alias kept for any client that reads .profit
