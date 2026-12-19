@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 
 const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
+const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
 
 export async function POST(request: Request) {
   try {
@@ -28,7 +29,8 @@ export async function POST(request: Request) {
         data: {
           type: "sale",
           localSyncId,
-          staffName: String(body.staffName || "Local Staff").trim(),
+          staffId: optionalString(body.staffId),
+          staffName: optionalString(body.staffName),
           date: date?.date ? new Date(date.date) : undefined,
           rangeFrom: date?.from ? new Date(date.from) : undefined,
           rangeTo: date?.to ? new Date(date.to) : undefined,

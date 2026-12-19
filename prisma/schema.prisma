@@ -147,6 +147,7 @@ model Stock {
 model Inventory {
   id        String           @id @default(auto()) @map("_id") @db.ObjectId
   localSyncId String?        @unique
+  staffId   String?
   staffName String?
   type      String
   date      DateTime?
@@ -165,6 +166,7 @@ model Inventory {
   version   Int              @default(0)
 
   @@index([type])
+  @@index([staffId])
   @@index([date])
   @@index([rangeFrom, rangeTo])
 }

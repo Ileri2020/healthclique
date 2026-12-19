@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 
 const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
+const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
 
 const createSaleRow = (row: any, customerName?: string) => ({
   sn: optionalNumber(row.sn),
@@ -49,6 +50,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(inventories.map((inventory) => ({
       id: inventory.id,
+      staffId: inventory.staffId,
       staffName: inventory.staffName,
       date: inventory.date,
       rangeFrom: inventory.rangeFrom,
@@ -97,6 +99,8 @@ export async function POST(req: Request) {
         const sale = await prisma.inventory.create({
           data: {
             type: "sale",
+            staffId: optionalString(section.staffId ?? body.staffId),
+            staffName: optionalString(section.staffName ?? body.staffName),
             date: date?.date ? new Date(date.date) : undefined,
             rangeFrom: date?.from ? new Date(date.from) : undefined,
             rangeTo: date?.to ? new Date(date.to) : undefined,
@@ -119,6 +123,8 @@ export async function POST(req: Request) {
     const sales = await prisma.inventory.create({
       data: {
         type: "sale",
+        staffId: optionalString(body.staffId),
+        staffName: optionalString(body.staffName),
         date: date?.date ? new Date(date.date) : undefined,
         rangeFrom: date?.from ? new Date(date.from) : undefined,
         rangeTo: date?.to ? new Date(date.to) : undefined,

@@ -3,6 +3,7 @@ import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 
 const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
+const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -32,6 +33,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const inventory = await prisma.inventory.update({
       where: { id },
       data: {
+        staffId: optionalString(sections[0]?.staffId ?? body.staffId),
+        staffName: optionalString(sections[0]?.staffName ?? body.staffName),
         date: body.date?.date ? new Date(body.date.date) : undefined,
         rangeFrom: body.date?.from ? new Date(body.date.from) : undefined,
         rangeTo: body.date?.to ? new Date(body.date.to) : undefined,
