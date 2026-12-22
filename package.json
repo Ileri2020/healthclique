@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "npx prisma generate && next build",
     "consolidate": "node consolidate.js",
+    "ensure:desktop-staff": "node scripts/ensure-desktop-staff.mjs",
     "start": "next start",
     "lint": "next lint"
   },
