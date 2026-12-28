@@ -41,6 +41,16 @@ export default function StockHistoryPage({ params }: { params: Promise<{ range: 
     setStocks((current) => current.filter((stock) => String(stock.id) !== id))
   }
 
+  const approvePurchase = async (id: string) => {
+    if (!isAdmin) return
+    const response = await fetch(`/api/inventory/stock/${id}/approve`, { method: "POST" })
+    if (!response.ok) {
+      window.alert("Unable to approve this stock purchase.")
+      return
+    }
+    setStocks((current) => current.map((stock) => String(stock.id) === id ? { ...stock, approvalStatus: "approved" } : stock))
+  }
+
   const heading = token === "all"
     ? "All stock purchases"
     : from === to
@@ -55,7 +65,7 @@ export default function StockHistoryPage({ params }: { params: Promise<{ range: 
       </div>
       <div className="overflow-x-auto rounded-lg border">
         <Table>
-          <TableHeader><TableRow><TableHead><div className="flex items-center justify-center text-center">Date</div></TableHead><TableHead className="min-w-[200px]"><div className="flex items-center justify-center text-center">Company name</div></TableHead><TableHead className="min-w-[200px]"><div className="flex items-center justify-center text-center">Rep name</div></TableHead><TableHead><div className="flex items-center justify-center text-center">Total</div></TableHead><TableHead><div className="flex items-center justify-center text-center">Amount paid</div></TableHead><TableHead><div className="flex items-center justify-center text-center">Balance</div></TableHead>{isAdmin ? <TableHead><div className="flex items-center justify-center text-center">Delete</div></TableHead> : null}</TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead><div className="flex items-center justify-center text-center">Date</div></TableHead><TableHead className="min-w-[200px]"><div className="flex items-center justify-center text-center">Company name</div></TableHead><TableHead className="min-w-[200px]"><div className="flex items-center justify-center text-center">Rep name</div></TableHead><TableHead><div className="flex items-center justify-center text-center">Total</div></TableHead><TableHead><div className="flex items-center justify-center text-center">Amount paid</div></TableHead><TableHead><div className="flex items-center justify-center text-center">Balance</div></TableHead><TableHead><div className="text-center">Approval</div></TableHead>{isAdmin ? <TableHead><div className="flex items-center justify-center text-center">Delete</div></TableHead> : null}</TableRow></TableHeader>
           <TableBody>
             {loading ? <TableRow><TableCell colSpan={isAdmin ? 7 : 6}>Loading stocks...</TableCell></TableRow> : stocks.length === 0 ? <TableRow><TableCell colSpan={isAdmin ? 7 : 6}>No stock purchases found.</TableCell></TableRow> : stocks.map((stock, index) => {
               const id = String(stock.id)
@@ -66,6 +76,11 @@ export default function StockHistoryPage({ params }: { params: Promise<{ range: 
                 <TableCell><Link className="block py-1" href={`/stock/purchase/${id}`}>₦{Number(stock.total || 0).toLocaleString()}</Link></TableCell>
                 <TableCell><Link className="block py-1" href={`/stock/purchase/${id}`}>₦{Number(stock.amountPaid || 0).toLocaleString()}</Link></TableCell>
                 <TableCell><Link className="block py-1" href={`/stock/purchase/${id}`}>{Number(stock.amountPaid || 0) >= Number(stock.total || 0) ? "✓" : `₦${Number(stock.balance || 0).toLocaleString()}`}</Link></TableCell>
+                <TableCell>
+                  {String(stock.approvalStatus || "approved") === "pending"
+                    ? (isAdmin ? <Button type="button" size="sm" onClick={() => void approvePurchase(id)}>Approve</Button> : "Pending")
+                    : "Approved"}
+                </TableCell>
                 {isAdmin ? <TableCell><button type="button" title="Delete stock purchase" className="rounded p-2 text-destructive hover:bg-destructive/10" onClick={() => deletePurchase(id)}><Trash2 className="h-4 w-4" /></button></TableCell> : null}
               </TableRow>
             })}

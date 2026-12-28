@@ -26,12 +26,54 @@ import {
 } from "@/components/ui/table"
 import { Check, Calendar as CalendarIcon, Loader2, Plus, Search, Layers, X, GitMerge } from "lucide-react"
 import { toast } from "sonner"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { readLocalProductCatalog, readLocalStaffName } from "@/lib/local-sales"
 import { useLocalOperationMode } from "@/lib/local-operation-mode"
 import { readLocalCountCatalog, readLocalCountForDate, readLocalCounts, saveLocalDailyCount, saveLocalCountCatalog } from "@/lib/local-counts"
 
 const ADD_TO_SHELF_OPTION = "__add_to_shelf__"
 const ALL_PRODUCTS_OPTION = "__all_products__"
+const COUNT_STOCK_ENABLED = true
+
+type CountStockDraft = {
+  productName: string
+  isNewProduct: boolean
+  carton: boolean
+  cartonQty: string
+  packsPerCarton: string
+  pack: boolean
+  packQty: string
+  pcsCount: string
+  pcsQty: string
+  costPrice: string
+  cartonSalesPrice: string
+  packSalesPrice: string
+  pcsSalesPrice: string
+  expiry: string
+}
+
+const createCountStockDraft = (productName = "", isNewProduct = false): CountStockDraft => ({
+  productName,
+  isNewProduct,
+  carton: false,
+  cartonQty: "",
+  packsPerCarton: "",
+  pack: false,
+  packQty: "",
+  pcsCount: "",
+  pcsQty: "",
+  costPrice: "",
+  cartonSalesPrice: "",
+  packSalesPrice: "",
+  pcsSalesPrice: "",
+  expiry: "",
+})
+
+type CountStockLine = Omit<CountStockDraft, "isNewProduct">
+const countStockPieces = (line: CountStockLine) =>
+  (line.carton ? Number(line.cartonQty) * Number(line.packsPerCarton) * Number(line.pcsCount) : 0)
+  + (line.pack ? Number(line.packQty) * Number(line.pcsCount) : 0)
+  + Number(line.pcsQty || 0)
 
 type ProductCountItem = {
   productName: string
@@ -179,6 +221,11 @@ export default function StockCountPage() {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle")
   const [dailyCountSaved, setDailyCountSaved] = useState(false)
   const [editingSavedCount, setEditingSavedCount] = useState(false)
+  const [countMode, setCountMode] = useState<"quick" | "multi">("quick")
+  const [quickSelectedProductName, setQuickSelectedProductName] = useState<string | null>(null)
+  const [quickCountPcs, setQuickCountPcs] = useState("")
+  const [quickCountExpiry, setQuickCountExpiry] = useState("")
+  const [quickCountLines, setQuickCountLines] = useState<Array<{ productName: string; countedPcs: number; expiry: string }>>([])
 
   // Header controls state
   const [searchTerm, setSearchTerm] = useState("")
@@ -207,6 +254,20 @@ export default function StockCountPage() {
   const [selectedMergeProducts, setSelectedMergeProducts] = useState<string[]>([])
   const [merging, setMerging] = useState(false)
 
+  const [stockSourceEnabled, setStockSourceEnabled] = useState(false)
+  const [stockSearchTerm, setStockSearchTerm] = useState("")
+  const [stockSearchDropdownOpen, setStockSearchDropdownOpen] = useState(false)
+  const [unstockedProductNames, setUnstockedProductNames] = useState<string[]>([])
+  const [catalogProductNames, setCatalogProductNames] = useState<string[]>([])
+  const [loadingUnstockedProducts, setLoadingUnstockedProducts] = useState(false)
+  const [stockDraft, setStockDraft] = useState<CountStockDraft>(createCountStockDraft())
+  const [stockLines, setStockLines] = useState<CountStockLine[]>([])
+  const [savingCountStock, setSavingCountStock] = useState(false)
+  const [stockCompanyName, setStockCompanyName] = useState("")
+  const [stockRepName, setStockRepName] = useState("")
+  const [stockAmountPaid, setStockAmountPaid] = useState("")
+  const [stockImageUrl, setStockImageUrl] = useState("")
+
   // View Stock Counts Date/Range Dialog
   const [dateRangeOpen, setDateRangeOpen] = useState(false)
   const [viewDate, setViewDate] = useState<Date>(new Date())
@@ -217,6 +278,28 @@ export default function StockCountPage() {
   const nextCountOrderRef = useRef(0)
 
   useEffect(() => { if (modeReady) void loadCountData() }, [editId, countDate, selectedShelfFilter, localDev, operationMode, modeReady])
+
+  useEffect(() => {
+    let active = true
+    setLoadingUnstockedProducts(true)
+    Promise.all([
+      fetch("/api/inventory/products/unstocked-for-count", { cache: "no-store" }),
+      fetch("/api/inventory/products", { cache: "no-store" }),
+    ]).then(async ([unstockedResponse, catalogResponse]) => {
+      const [unstockedResult, catalogResult] = await Promise.all([unstockedResponse.json(), catalogResponse.json()])
+      if (!active) return
+      setUnstockedProductNames(Array.isArray(unstockedResult) ? unstockedResult.filter((name): name is string => typeof name === "string") : [])
+      const catalog = Array.isArray(catalogResult) ? catalogResult : catalogResult?.products
+      setCatalogProductNames(Array.isArray(catalog)
+        ? catalog.map((product: any) => typeof product === "string" ? product : product?.name).filter((name: any): name is string => typeof name === "string")
+        : [])
+    }).catch((error) => {
+      console.error("Unable to load Count stock products", error)
+    }).finally(() => {
+      if (active) setLoadingUnstockedProducts(false)
+    })
+    return () => { active = false }
+  }, [])
 
   const loadCountData = async () => {
     setLoading(true)
@@ -593,6 +676,25 @@ export default function StockCountPage() {
           piecesPerPack: p.piecesPerPack || undefined,
         }
       })
+      const lineKeys = new Set(lines.map((line) => countProductKey(line.productName)))
+      quickCountLines.forEach((quickLine) => {
+        if (lineKeys.has(countProductKey(quickLine.productName))) return
+        const product = products.find((item) => countProductKey(item.productName) === countProductKey(quickLine.productName))
+        lines.push({
+          productName: quickLine.productName,
+          shelfName: selectedShelfFilter !== ADD_TO_SHELF_OPTION && selectedShelfFilter !== ALL_PRODUCTS_OPTION
+            ? selectedShelfFilter
+            : product?.shelfName || undefined,
+          shelfId: product?.shelfId || undefined,
+          expectedPcs: product?.availablePieces ?? 0,
+          countedPcs: quickLine.countedPcs,
+          countedPacks: null,
+          countOrder: product?.countOrder ?? null,
+          expiry: quickLine.expiry ? new Date(quickLine.expiry).toISOString() : undefined,
+          packsPerCarton: product?.packsPerCarton || undefined,
+          piecesPerPack: product?.piecesPerPack || undefined,
+        })
+      })
       if (!lines.length) {
         toast.error("Enter a count or change an expiry date before saving")
         setSaveState("idle")
@@ -751,6 +853,76 @@ export default function StockCountPage() {
   }, [currentPage, totalPages])
   useEffect(() => { setCurrentPage(1) }, [searchTerm, selectedShelfFilter, sortBy])
 
+  const countProductKey = (name: string) => name.replace(/\s+/g, " ").trim().toLowerCase()
+  const stockSearchSuggestions = useMemo(() => {
+    const query = countProductKey(stockSearchTerm)
+    if (query.length < 2) return []
+    return unstockedProductNames.filter((name) => countProductKey(name).includes(query)).slice(0, 12)
+  }, [stockSearchTerm, unstockedProductNames])
+  const canCreateStockProduct = stockSearchTerm.trim().length >= 2
+    && !catalogProductNames.some((name) => countProductKey(name) === countProductKey(stockSearchTerm))
+
+  const addCountStockLine = () => {
+    const candidate: CountStockLine = {
+      productName: stockDraft.productName,
+      carton: stockDraft.carton,
+      cartonQty: stockDraft.cartonQty,
+      packsPerCarton: stockDraft.packsPerCarton,
+      pack: stockDraft.pack,
+      packQty: stockDraft.packQty,
+      pcsCount: stockDraft.pcsCount,
+      pcsQty: stockDraft.pcsQty,
+      costPrice: stockDraft.costPrice,
+      cartonSalesPrice: stockDraft.cartonSalesPrice,
+      packSalesPrice: stockDraft.packSalesPrice,
+      pcsSalesPrice: stockDraft.pcsSalesPrice,
+      expiry: stockDraft.expiry,
+    }
+    const totalPcs = countStockPieces(candidate)
+    if (!candidate.productName.trim()) return toast.error("Choose or create a product")
+    if (totalPcs <= 0) return toast.error("Enter a stock quantity")
+    if (stockLines.some((line) => countProductKey(line.productName) === countProductKey(candidate.productName))) {
+      return toast.error("This product is already in the stock table")
+    }
+    setStockLines((current) => [...current, candidate])
+    setStockDraft(createCountStockDraft())
+    setStockImageUrl("")
+  }
+
+  const handleSaveCountStock = async () => {
+    if (savingCountStock || stockLines.length === 0) return
+    setSavingCountStock(true)
+    try {
+      const response = await fetch("/api/inventory/stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source: "count",
+          date: countDate,
+          companyName: stockCompanyName,
+          repName: stockRepName,
+          amountPaid: stockAmountPaid,
+          rows: stockLines,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result?.error || "Unable to submit Count stock")
+      toast.success(result?.approvalStatus === "pending" ? "Stock submitted for approval" : "Count stock saved")
+      setStockLines([])
+      setStockDraft(createCountStockDraft())
+      setStockImageUrl("")
+      setStockCompanyName("")
+      setStockRepName("")
+      setStockAmountPaid("")
+      setStockSourceEnabled(false)
+      void loadCountData()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to submit Count stock")
+    } finally {
+      setSavingCountStock(false)
+    }
+  }
+
   return (
     <main className="space-y-6 p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -774,7 +946,250 @@ export default function StockCountPage() {
         </div>
       </div>
 
+      <Tabs value={countMode} onValueChange={(value) => {
+        setCountMode(value as "quick" | "multi")
+        setStockSourceEnabled(false)
+        setStockSearchTerm("")
+        setStockDraft(createCountStockDraft())
+        setQuickSelectedProductName(null)
+        setSearchTerm("")
+      }}>
+        <TabsList aria-label="Stock count mode" className="grid w-full max-w-sm grid-cols-2">
+          <TabsTrigger value="quick" disabled={Boolean(editId)}>Quick Count</TabsTrigger>
+          <TabsTrigger value="multi" disabled={Boolean(editId)}>Multi Count</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {COUNT_STOCK_ENABLED && countMode === "quick" ? (
+        <div className="rounded-lg border bg-card p-4">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={stockSourceEnabled} onChange={(event) => {
+              setStockSourceEnabled(event.target.checked)
+              setStockSearchTerm("")
+              setStockDraft(createCountStockDraft())
+            }} />
+            Use unstocked imports or create a new product
+          </label>
+          {!stockSourceEnabled ? (
+            <div className="mt-4 space-y-3">
+              <Label htmlFor="quick-count-product">Search stocked product</Label>
+              <Input
+                id="quick-count-product"
+                value={searchTerm}
+                onChange={(event) => {
+                  setSearchTerm(event.target.value)
+                  setQuickSelectedProductName(null)
+                  setSearchDropdownOpen(event.target.value.trim().length >= 3)
+                }}
+                placeholder="Type product name (3+ letters)..."
+              />
+              {searchDropdownOpen && searchSuggestions.length > 0 ? (
+                <div className="max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                  {searchSuggestions.map((item) => (
+                    <button key={item.productName} type="button" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        setSearchTerm(item.productName)
+                        setQuickSelectedProductName(item.productName)
+                        setSearchDropdownOpen(false)
+                      }}>
+                      {item.productName}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {quickSelectedProductName ? (
+                <section className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
+                  <div className="flex items-center justify-between">
+                    <div><p className="text-xs uppercase text-muted-foreground">Selected product</p><h2 className="text-lg font-bold">{quickSelectedProductName}</h2></div>
+                    <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="quick-count-pcs">Counted pieces</Label>
+                      <Input id="quick-count-pcs" type="number" min="0" value={quickCountPcs} onChange={(event) => setQuickCountPcs(event.target.value)} />
+                    </div>
+                    <div>
+                      <Label htmlFor="quick-count-expiry">Expiry</Label>
+                      <Input id="quick-count-expiry" type="date" value={quickCountExpiry} onChange={(event) => setQuickCountExpiry(event.target.value)} />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button type="button" onClick={() => {
+                      if (!quickSelectedProductName) return
+                      const countedPcs = Number(quickCountPcs)
+                      if (!Number.isFinite(countedPcs) || countedPcs < 0) return toast.error("Enter a valid counted quantity.")
+                      setQuickCountLines((current) => [...current.filter((line) => countProductKey(line.productName) !== countProductKey(quickSelectedProductName)), { productName: quickSelectedProductName, countedPcs, expiry: quickCountExpiry }])
+                      setProducts((current) => current.map((product) => countProductKey(product.productName) === countProductKey(quickSelectedProductName)
+                        ? { ...product, countedPcs, expiryInput: quickCountExpiry || product.expiryInput }
+                        : product))
+                      setQuickSelectedProductName(null)
+                      setSearchTerm("")
+                      setQuickCountPcs("")
+                      setQuickCountExpiry("")
+                      toast.success("Count added")
+                    }}>Add to count table</Button>
+                  </div>
+                </section>
+              ) : null}
+
+              {countMode === "quick" && !stockSourceEnabled && quickCountLines.length > 0 ? (
+                <section className="space-y-3 rounded-lg border p-4">
+                  <h2 className="font-semibold">Counted products</h2>
+                  <Table>
+                    <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Counted pieces</TableHead><TableHead>Expiry</TableHead></TableRow></TableHeader>
+                    <TableBody>
+                      {quickCountLines.map((line) => (
+                        <TableRow key={countProductKey(line.productName)}>
+                          <TableCell>{line.productName}</TableCell>
+                          <TableCell>{line.countedPcs}</TableCell>
+                          <TableCell>{line.expiry || "-"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <div className="flex justify-end">
+                    <Button type="button" onClick={() => void handleSaveStockCount()} disabled={saving || saveState === "saved"}>
+                      {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                      Save quick count
+                    </Button>
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+          {stockSourceEnabled ? (
+            <div className="mt-4 space-y-4">
+              <div className="relative">
+                <Label htmlFor="count-stock-search">Search unstocked import or create new</Label>
+                <Input
+                  id="count-stock-search"
+                  className="mt-1"
+                  value={stockSearchTerm}
+                  placeholder="Search or type a product name"
+                  onFocus={() => setStockSearchDropdownOpen(true)}
+                  onChange={(event) => {
+                    setStockSearchTerm(event.target.value)
+                    setStockSearchDropdownOpen(true)
+                  }}
+                  onBlur={() => setTimeout(() => setStockSearchDropdownOpen(false), 150)}
+                />
+                {stockSearchDropdownOpen && (stockSearchSuggestions.length > 0 || canCreateStockProduct) ? (
+                  <div className="absolute left-0 right-0 z-50 mt-1 max-h-48 overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
+                    {stockSearchSuggestions.map((name) => (
+                      <button key={name} type="button" className="w-full rounded px-2 py-2 text-left text-sm hover:bg-accent"
+                        onMouseDown={(event) => {
+                          event.preventDefault()
+                          setStockSearchTerm(name)
+                          setStockDraft(createCountStockDraft(name))
+                          setStockSearchDropdownOpen(false)
+                        }}>
+                        {name}
+                      </button>
+                    ))}
+                    {canCreateStockProduct ? (
+                      <button type="button" className="w-full rounded px-2 py-2 text-left text-sm font-medium hover:bg-accent"
+                        onMouseDown={(event) => {
+                          event.preventDefault()
+                          setStockSearchTerm(stockSearchTerm.trim())
+                          setStockDraft(createCountStockDraft(stockSearchTerm.trim(), true))
+                          setStockSearchDropdownOpen(false)
+                        }}>
+                        Create “{stockSearchTerm.trim()}”
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {stockDraft.productName ? (
+                <section className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase text-muted-foreground">{stockDraft.isNewProduct ? "New catalog product" : "Unstocked imported product"}</p>
+                      <h2 className="text-xl font-bold">{stockDraft.productName}</h2>
+                    </div>
+                    <Button type="button" variant="ghost" size="icon" onClick={() => { setStockDraft(createCountStockDraft()); setStockImageUrl("") }}>×</Button>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {stockImageUrl ? <img src={stockImageUrl} alt="" className="h-20 w-20 rounded-md object-cover" /> : null}
+                    <label className="cursor-pointer rounded-md border px-3 py-2 text-sm hover:bg-accent">
+                      Add image
+                      <input type="file" accept="image/*" className="hidden" onChange={(event) => {
+                        const file = event.target.files?.[0]
+                        if (!file) return
+                        const reader = new FileReader()
+                        reader.onload = async () => {
+                          const response = await fetch("/api/inventory/stock/product-image", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ productName: stockDraft.productName, file: reader.result }),
+                          })
+                          const result = await response.json()
+                          if (!response.ok) return toast.error(result?.error || "Unable to upload image")
+                          setStockImageUrl(result.url)
+                          toast.success("Product image added")
+                        }
+                        reader.readAsDataURL(file)
+                      }} />
+                    </label>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stockDraft.carton} onChange={(event) => setStockDraft((current) => ({ ...current, carton: event.target.checked }))} /> Carton</label>
+                    {stockDraft.carton ? (
+                      <>
+                        <Input placeholder="Carton quantity" type="number" min="1" value={stockDraft.cartonQty} onChange={(event) => setStockDraft((current) => ({ ...current, cartonQty: event.target.value }))} />
+                        <Input placeholder="Packs per carton" type="number" min="1" value={stockDraft.packsPerCarton} onChange={(event) => setStockDraft((current) => ({ ...current, packsPerCarton: event.target.value }))} />
+                      </>
+                    ) : null}
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={stockDraft.pack} onChange={(event) => setStockDraft((current) => ({ ...current, pack: event.target.checked }))} /> Pack</label>
+                    {stockDraft.pack ? <Input placeholder="Pack quantity" type="number" min="1" value={stockDraft.packQty} onChange={(event) => setStockDraft((current) => ({ ...current, packQty: event.target.value }))} /> : null}
+                    <Input placeholder="Pieces per pack" type="number" min="1" value={stockDraft.pcsCount} onChange={(event) => setStockDraft((current) => ({ ...current, pcsCount: event.target.value }))} />
+                    <Input placeholder="Loose pieces" type="number" min="0" value={stockDraft.pcsQty} onChange={(event) => setStockDraft((current) => ({ ...current, pcsQty: event.target.value }))} />
+                    <Input placeholder="Purchase cost" type="number" min="0" value={stockDraft.costPrice} onChange={(event) => setStockDraft((current) => ({ ...current, costPrice: event.target.value }))} />
+                    {stockDraft.carton ? <Input placeholder="Carton sales price" type="number" min="0" value={stockDraft.cartonSalesPrice} onChange={(event) => setStockDraft((current) => ({ ...current, cartonSalesPrice: event.target.value }))} /> : null}
+                    {stockDraft.pack ? <Input placeholder="Pack sales price" type="number" min="0" value={stockDraft.packSalesPrice} onChange={(event) => setStockDraft((current) => ({ ...current, packSalesPrice: event.target.value }))} /> : null}
+                    <Input placeholder="Piece sales price" type="number" min="0" value={stockDraft.pcsSalesPrice} onChange={(event) => setStockDraft((current) => ({ ...current, pcsSalesPrice: event.target.value }))} />
+                    <Input type="date" value={stockDraft.expiry} onChange={(event) => setStockDraft((current) => ({ ...current, expiry: event.target.value }))} />
+                  </div>
+                  <Button type="button" onClick={addCountStockLine}>Add to stock table</Button>
+                </section>
+              ) : null}
+
+              {stockLines.length > 0 ? (
+                <section className="space-y-3 rounded-lg border p-4">
+                  <h2 className="text-xl font-semibold">Stock table from Count</h2>
+                  <Table>
+                    <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Total pieces</TableHead><TableHead>Cost</TableHead><TableHead /></TableRow></TableHeader>
+                    <TableBody>
+                      {stockLines.map((line) => (
+                        <TableRow key={countProductKey(line.productName)}>
+                          <TableCell>{line.productName}</TableCell>
+                          <TableCell>{countStockPieces(line).toLocaleString()}</TableCell>
+                          <TableCell>{line.costPrice || "0"}</TableCell>
+                          <TableCell><Button type="button" variant="ghost" onClick={() => setStockLines((current) => current.filter((item) => countProductKey(item.productName) !== countProductKey(line.productName)))}>Remove</Button></TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <Input placeholder="Company name" value={stockCompanyName} onChange={(event) => setStockCompanyName(event.target.value)} />
+                    <Input placeholder="Rep name" value={stockRepName} onChange={(event) => setStockRepName(event.target.value)} />
+                    <Input placeholder="Amount paid" type="number" min="0" value={stockAmountPaid} onChange={(event) => setStockAmountPaid(event.target.value)} />
+                  </div>
+                  <Button type="button" onClick={() => void handleSaveCountStock()} disabled={savingCountStock}>
+                    {savingCountStock ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                    Submit stock table
+                  </Button>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Top Search & Filter Bar */}
+      {countMode === "multi" ? (
       <div className="grid gap-3 grid-cols-1 md:grid-cols-4 items-end rounded-lg border bg-card p-4">
         <div className="relative md:col-span-2">
           <Label htmlFor="top-search" className="text-sm font-semibold">Search product</Label>
@@ -832,6 +1247,7 @@ export default function StockCountPage() {
           </select>
         </div>
       </div>
+      ) : null}
 
       {/* Action & Date Controls */}
       <div className="sticky top-2 z-30 flex flex-col gap-3 rounded-lg border bg-card/95 p-4 shadow-md backdrop-blur">

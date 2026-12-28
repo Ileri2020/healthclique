@@ -170,6 +170,11 @@ export async function GET(request: Request) {
             packQty: true,
             pcsCount: true,
             pcsQty: true,
+            costPrice: true,
+            pcsCostPrice: true,
+            pcsSalesPrice: true,
+            packSalesPrice: true,
+            cartonSalesPrice: true,
           },
         },
         sales: {
@@ -451,6 +456,37 @@ export async function GET(request: Request) {
       .sort((a, b) => b.quantity - a.quantity)
       .slice(0, 12)
 
+    let totalStockUnits = 0
+    let availableProductsCost = 0
+    let availableStockRetailValue = 0
+    const availableByProduct = new Map<string, number>()
+    for (const inventory of allInventoriesForStock) {
+      for (const stockRow of inventory.stocks) {
+        const key = stockRow.productName.trim().toLowerCase()
+        if (!key) continue
+        availableByProduct.set(key, (availableByProduct.get(key) ?? 0) + pcsOf(stockRow))
+      }
+      for (const saleRow of inventory.sales) {
+        const key = saleRow.productName.trim().toLowerCase()
+        if (!key) continue
+        availableByProduct.set(key, (availableByProduct.get(key) ?? 0) - pcsOf(saleRow))
+      }
+    }
+    for (const [key, quantity] of availableByProduct) {
+      const availableQuantity = Math.max(0, quantity)
+      totalStockUnits += availableQuantity
+      const latestStock = [...allInventoriesForStock]
+        .reverse()
+        .flatMap((inventory) => inventory.stocks)
+        .find((stockRow) => stockRow.productName.trim().toLowerCase() === key)
+      if (!latestStock) continue
+      const stockPieces = pcsOf(latestStock)
+      const costPerPiece = latestStock.pcsCostPrice ?? (stockPieces > 0 ? (latestStock.costPrice ?? 0) / stockPieces : 0)
+      const retailPerPiece = latestStock.pcsSalesPrice ?? 0
+      availableProductsCost += availableQuantity * costPerPiece
+      availableStockRetailValue += availableQuantity * retailPerPiece
+    }
+
     const stockPurchasesByCompany = new Map<string, { companyName: string; total: number; orders: number }>()
     const stockPurchasesByDateMap = new Map<string, { date: string; dateLabel: string; companyName: string; total: number; orders: number }>()
 
@@ -518,6 +554,11 @@ export async function GET(request: Request) {
       unstockedProducts: Array.from(unstockedMap.values())
         .map(({ name, lastSalePrice, revenue, estimatedProfit }) => ({ name, lastSalePrice, revenue, estimatedProfit }))
         .sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name)),
+      stockMetrics: {
+        totalStockUnits,
+        availableProductsCost,
+        availableStockRetailValue,
+      },
       summary: {
         customers: daily.reduce((s, d) => s + d.customers, 0),
         revenue: totalRevenue,

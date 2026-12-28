@@ -15,6 +15,8 @@ import { toast } from "sonner"
 import { readLocalProductCatalog, readLocalStaffName, saveLocalProductCatalog, saveLocalSale, saveLocalStaffName } from "@/lib/local-sales"
 import { saveLocalCountCatalog } from "@/lib/local-counts"
 import { useLocalOperationMode } from "@/lib/local-operation-mode"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { StockProductImageDialog } from "@/components/myComponents/subs/StockProductImageDialog"
 
 const salesColumns: TableColumn[] = [
   { key: "sn", label: "S/N", type: "number", required: true, className: "w-10" },
@@ -134,6 +136,24 @@ const SalesPage = () => {
   const [receiptDialogOpen, setReceiptDialogOpen] = useState(false)
   const [pendingReceipts, setPendingReceipts] = useState<SalesReceipt[]>([])
   const [focusRowIndex, setFocusRowIndex] = useState<number | undefined>(undefined)
+  const [salesMode, setSalesMode] = useState<"quick" | "multi">("quick")
+  const [quickSearch, setQuickSearch] = useState("")
+  const [quickSelectedProduct, setQuickSelectedProduct] = useState("")
+  const [quickRows, setQuickRows] = useState<TableRow[]>([])
+  const [quickCustomerName, setQuickCustomerName] = useState("")
+  const [quickPaymentMethod, setQuickPaymentMethod] = useState("cash")
+  const [quickCashPaid, setQuickCashPaid] = useState("")
+  const [quickDraft, setQuickDraft] = useState<TableRow[]>([{
+    sn: 1,
+    productName: "",
+    carton: false,
+    cartonQty: "",
+    pack: false,
+    packQty: "",
+    pcsQty: "",
+    salesPrice: "",
+  }])
+  const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
   const router = useRouter()
   const searchParams = useSearchParams()
   const editId = searchParams.get("edit")
@@ -730,6 +750,143 @@ const SalesPage = () => {
 
   return (
     <div className="space-y-6 p-6">
+      <Tabs value={salesMode} onValueChange={(value) => setSalesMode(value as "quick" | "multi")} className="w-full">
+        <TabsList aria-label="Sales mode" className="grid w-full max-w-sm grid-cols-2">
+          <TabsTrigger value="quick" disabled={Boolean(editId)}>Quick Sales</TabsTrigger>
+          <TabsTrigger value="multi" disabled={Boolean(editId)}>Multi Sales</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {salesMode === "quick" ? (
+        <section className="space-y-4">
+          <div className="mx-auto max-w-xl">
+            <Label htmlFor="quick-sales-product">Select product</Label>
+            <input
+              id="quick-sales-product"
+              className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm"
+              value={quickSearch}
+              onChange={(event) => {
+                setQuickSearch(event.target.value)
+                if (quickSelectedProduct && event.target.value !== quickSelectedProduct) setQuickSelectedProduct("")
+              }}
+              placeholder={loadingProducts ? "Loading products..." : "Search product catalog"}
+            />
+            {quickSearch.trim() && !quickSelectedProduct ? (
+              <div className="mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                {productNames.filter((name) => name.toLowerCase().includes(quickSearch.trim().toLowerCase())).slice(0, 12).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      setQuickSelectedProduct(name)
+                      setQuickSearch(name)
+                      setQuickDraft([{ ...quickDraft[0], productName: name }])
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {quickSelectedProduct ? (
+            <div className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
+              <div className="flex items-center justify-between">
+                <div><p className="text-xs uppercase text-muted-foreground">Selected product</p><h2 className="text-lg font-bold">{quickSelectedProduct}</h2></div>
+                <div className="flex items-center gap-2">
+                  <StockProductImageDialog
+                    productName={quickSelectedProduct}
+                    imageUrl={quickProductImages[quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]}
+                    onImageSaved={(imageUrl) => setQuickProductImages((current) => ({
+                      ...current,
+                      [quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]: imageUrl,
+                    }))}
+                  />
+                  <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickDraft([{ ...quickDraft[0], productName: "" }]) }}>Clear</Button>
+                </div>
+              </div>
+              <Tables columns={salesColumns} rows={quickDraft} onRowsChange={setQuickDraft} defaultRowCount={1} showTotals minWidth="1050px" />
+              <div className="flex justify-end">
+                <Button type="button" onClick={() => {
+                  const row = quickDraft[0]
+                  if (!row?.productName) return toast.error("Select a product")
+                  const hasQuantity = Number(row.cartonQty) > 0 || Number(row.packQty) > 0 || Number(row.pcsQty) > 0
+                  if (!hasQuantity) return toast.error("Enter a carton, pack, or piece quantity.")
+                  if (row.salesPrice === "" || row.salesPrice == null || Number(row.salesPrice) <= 0) return toast.error("Enter a sales price.")
+                  setQuickRows((current) => {
+                    const existingIndex = current.findIndex((item) => String(item.productName).trim().toLowerCase() === String(row.productName).trim().toLowerCase())
+                    if (existingIndex < 0) return [...current, { ...row, sn: current.length + 1 }]
+                    return current.map((item, index) => index === existingIndex
+                      ? { ...item, cartonQty: Number(item.cartonQty || 0) + Number(row.cartonQty || 0), packQty: Number(item.packQty || 0) + Number(row.packQty || 0), pcsQty: Number(item.pcsQty || 0) + Number(row.pcsQty || 0), salesPrice: row.salesPrice }
+                      : item)
+                  })
+                  setQuickSelectedProduct("")
+                  setQuickSearch("")
+                  setQuickDraft([{
+                    sn: 1,
+                    productName: "",
+                    carton: false,
+                    cartonQty: "",
+                    pack: false,
+                    packQty: "",
+                    pcsQty: "",
+                    salesPrice: "",
+                  }])
+                  toast.success("Product added to quick sales")
+                }}>Add to sales list</Button>
+              </div>
+            </div>
+          ) : null}
+          {quickRows.length > 0 ? (
+            <section className="space-y-3 rounded-lg border p-4">
+              <h2 className="font-semibold">Quick sales list</h2>
+              <Tables columns={salesColumns} rows={quickRows} onRowsChange={setQuickRows} showTotals minWidth="1050px" />
+              <div className="grid gap-3 md:grid-cols-3">
+                <div>
+                  <Label htmlFor="quick-sales-customer">Customer name</Label>
+                  <input id="quick-sales-customer" className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm" value={quickCustomerName} onChange={(event) => setQuickCustomerName(event.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="quick-sales-payment">Payment method</Label>
+                  <select id="quick-sales-payment" className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm" value={quickPaymentMethod} onChange={(event) => setQuickPaymentMethod(event.target.value)}>
+                    <option value="cash">Cash</option>
+                    <option value="pos">POS / transfer</option>
+                    <option value="cash&pos">Cash & POS</option>
+                  </select>
+                </div>
+                <div>
+                  <Label htmlFor="quick-sales-paid">Amount paid</Label>
+                  <input id="quick-sales-paid" type="number" min="0" className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm" value={quickCashPaid} onChange={(event) => setQuickCashPaid(event.target.value)} />
+                </div>
+              </div>
+              <Button type="button" onClick={async () => {
+                if (!quickRows.length) return toast.error("Add at least one product")
+                const response = await fetch("/api/inventory/sales", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    date: { date: format(selectedDate, "yyyy-MM-dd") },
+                    sections: [{
+                      customerName: quickCustomerName,
+                      paymentMethod: quickPaymentMethod,
+                      cashPaid: quickPaymentMethod === "pos" ? 0 : Number(quickCashPaid) || 0,
+                      posPayment: quickPaymentMethod === "cash" ? 0 : Number(quickCashPaid) || 0,
+                      rows: quickRows.map((row) => ({ ...row, customerName: quickCustomerName })),
+                    }],
+                  }),
+                })
+                if (!response.ok) return toast.error("Unable to save quick sales")
+                toast.success("Quick sales saved")
+                setQuickRows([])
+                setQuickCustomerName("")
+                setQuickCashPaid("")
+              }}>Save quick sales</Button>
+            </section>
+          ) : null}
+        </section>
+      ) : (
+      <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-3xl font-bold">Sales</h1>
@@ -992,6 +1149,8 @@ const SalesPage = () => {
         <span className="text-sm text-muted-foreground">Customers: {totalCustomers}</span>
         {loadingProducts ? <span className="text-sm">Loading products...</span> : null}
       </div>
+      </>
+      )}
     </div>
   )
 }

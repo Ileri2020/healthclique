@@ -61,6 +61,11 @@ type StockPurchaseDatePoint = {
   total: number
   orders: number
 }
+type StockMetrics = {
+  totalStockUnits: number
+  availableProductsCost: number
+  availableStockRetailValue: number
+}
 type UnstockedProduct = {
   name: string
   lastSalePrice: number
@@ -74,6 +79,7 @@ type AnalyticsData = {
   stockSalesPrices: StockSalesPrices[]
   stockPurchases: StockPurchasePoint[]
   stockPurchasesByDate: StockPurchaseDatePoint[]
+  stockMetrics: StockMetrics
   unstockedProducts: UnstockedProduct[]
   summary: {
     customers: number
@@ -295,6 +301,7 @@ export default function InventoryAnalyticsPage() {
   }
 
   const summary = data?.summary
+  const stockMetrics = data?.stockMetrics
   const isRangeInvalid = !from || !to || from > to
   const appliedRangeLabel =
     from === to
@@ -450,6 +457,18 @@ export default function InventoryAnalyticsPage() {
           <div className={`mt-2 text-3xl font-semibold ${!loading && (summary?.netProfit ?? 0) < 0 ? "text-red-600" : ""}`}>
             {loading ? "—" : money(summary?.netProfit ?? 0)}
           </div>
+        </div>
+        <div className="rounded-xl border bg-card p-5">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Stock units</div>
+          <div className="mt-3 text-3xl font-semibold">{loading ? "—" : `${(stockMetrics?.totalStockUnits ?? 0).toLocaleString()} units`}</div>
+        </div>
+        <div className="rounded-xl border bg-card p-5">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Available stock at cost</div>
+          <div className="mt-3 text-3xl font-semibold">{loading ? "—" : money(stockMetrics?.availableProductsCost ?? 0)}</div>
+        </div>
+        <div className="rounded-xl border bg-card p-5">
+          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Available stock retail value</div>
+          <div className="mt-3 text-3xl font-semibold">{loading ? "—" : money(stockMetrics?.availableStockRetailValue ?? 0)}</div>
         </div>
       </section>
 

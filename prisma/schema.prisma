@@ -149,6 +149,10 @@ model Inventory {
   localSyncId String?        @unique
   staffId   String?
   staffName String?
+  approvalStatus String?   @default("approved")
+  createdById    String?
+  approvedById   String?
+  approvedAt     DateTime?
   type      String
   date      DateTime?
   rangeFrom DateTime?

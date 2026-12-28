@@ -14,6 +14,8 @@ import { Check, Loader2, X } from "lucide-react"
 import { useLocalOperationMode } from "@/lib/local-operation-mode"
 import { readLocalProductCatalog } from "@/lib/local-sales"
 import { saveLocalStock } from "@/lib/local-stocks"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { StockProductImageDialog } from "@/components/myComponents/subs/StockProductImageDialog"
 
 const stockColumns: TableColumn[] = [
   { key: "sn", label: "S/N", type: "number", required: true, className: "w-10" },
@@ -115,6 +117,12 @@ const StockPage = () => {
   const [companies, setCompanies] = useState<Array<{ companyName: string; repName: string }>>([])
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false)
   const [savedStockPricing, setSavedStockPricing] = useState<Record<string, SavedStockPricing>>({})
+  const [entryMode, setEntryMode] = useState<"quick" | "multi">("quick")
+  const [quickSearch, setQuickSearch] = useState("")
+  const [quickSelectedProduct, setQuickSelectedProduct] = useState("")
+  const [quickDraftRows, setQuickDraftRows] = useState<TableRow[]>([createBlankStockRow()])
+  const [quickPurchaseRows, setQuickPurchaseRows] = useState<TableRow[]>([])
+  const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
 
   const productNames = useMemo(
     () => cachedProducts,
@@ -558,6 +566,13 @@ const StockPage = () => {
         </div>
       </div>
 
+      <Tabs value={entryMode} onValueChange={(value) => setEntryMode(value as "quick" | "multi")} className="w-full">
+        <TabsList aria-label="Stock entry mode" className="grid w-full max-w-sm grid-cols-2">
+          <TabsTrigger value="quick" disabled={Boolean(editId)}>Quick Stock</TabsTrigger>
+          <TabsTrigger value="multi" disabled={Boolean(editId)}>Multi Stock</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
       <div className="rounded-lg border bg-card p-2 sm:p-4 max-w-full">
         <div className="mb-4 grid gap-3 grid-cols-1 md:grid-cols-2 max-w-lg mx-auto">
           <div className="relative">
@@ -622,18 +637,104 @@ const StockPage = () => {
             onChange={(event) => { setSaveState("idle"); setEntryDate(new Date(`${event.target.value}T00:00:00`)) }}
           />
         </div>
-        <Tables
-          columns={stockColumns}
-          defaultRowCount={4}
-          rows={tableRows}
-          onRowsChange={handleRowChange}
-          autocomplete={{ productName: productNames }}
-          restrictToOptions={["productName"]}
-          showTotals
-          minWidth="1050px"
-          stickyHeader
-          focusRowIndex={focusRowIndex}
-        />
+        {entryMode === "quick" ? (
+          <div className="space-y-4">
+            <div className="relative mx-auto max-w-xl">
+              <Label htmlFor="quick-stock-product">Select product to stock</Label>
+              <input
+                id="quick-stock-product"
+                className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm"
+                value={quickSearch}
+                onChange={(event) => {
+                  setQuickSearch(event.target.value)
+                  if (quickSelectedProduct && event.target.value !== quickSelectedProduct) setQuickSelectedProduct("")
+                }}
+                placeholder={loadingProducts ? "Loading products..." : "Search product catalog"}
+                disabled={Boolean(editId)}
+              />
+              {quickSearch.trim() && !quickSelectedProduct ? (
+                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                  {productNames.filter((name) => name.toLowerCase().includes(quickSearch.trim().toLowerCase())).slice(0, 12).map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        setQuickSelectedProduct(name)
+                        setQuickSearch(name)
+                        setQuickDraftRows([{ ...createBlankStockRow(), productName: name }])
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            {quickSelectedProduct ? (
+              <section className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
+                <div className="flex items-center justify-between">
+                  <div><p className="text-xs uppercase text-muted-foreground">Selected product</p><h2 className="text-lg font-bold">{quickSelectedProduct}</h2></div>
+                  <div className="flex items-center gap-2">
+                    <StockProductImageDialog
+                      productName={quickSelectedProduct}
+                      imageUrl={quickProductImages[quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]}
+                      onImageSaved={(imageUrl) => setQuickProductImages((current) => ({
+                        ...current,
+                        [quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]: imageUrl,
+                      }))}
+                    />
+                    <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickDraftRows([createBlankStockRow()]) }}>Clear</Button>
+                  </div>
+                </div>
+                <Tables columns={stockColumns} rows={quickDraftRows} onRowsChange={setQuickDraftRows} defaultRowCount={1} showTotals minWidth="1050px" />
+                <div className="flex justify-end">
+                  <Button type="button" onClick={() => {
+                    const line = quickDraftRows[0]
+                    if (!line?.productName) return toast.error("Select a product")
+                    if (!(Number(line.totalPcs) > 0)) return toast.error("Enter a quantity before adding this product.")
+                    if (line.costPrice === "" || line.costPrice === undefined || Number.isNaN(Number(line.costPrice))) return toast.error("Enter the purchase cost.")
+                    const hasCartonPrice = Boolean(line.carton && line.cartonSalesPrice !== "" && line.cartonSalesPrice != null)
+                    const hasPackPrice = Boolean(line.pack && line.packSalesPrice !== "" && line.packSalesPrice != null)
+                    const hasPcsPrice = line.pcsSalesPrice !== "" && line.pcsSalesPrice != null
+                    if (!hasCartonPrice && !hasPackPrice && !hasPcsPrice) return toast.error("Enter at least one sales price.")
+                    setQuickPurchaseRows((current) => [...current, { ...line, sn: current.length + 1 }])
+                    setTableRows((current) => [...current.filter((row) => row.productName), { ...line, sn: current.filter((row) => row.productName).length + 1 }])
+                    setQuickSelectedProduct("")
+                    setQuickSearch("")
+                    setQuickDraftRows([createBlankStockRow()])
+                    toast.success("Product added to this purchase")
+                  }}>
+                    <Check className="mr-2 h-4 w-4" />Add to purchase
+                  </Button>
+                </div>
+              </section>
+            ) : null}
+            {quickPurchaseRows.length > 0 ? (
+              <section className="space-y-3 rounded-lg border bg-background/70 p-4">
+                <h2 className="font-semibold">Products in this purchase</h2>
+                <Tables columns={stockColumns} rows={quickPurchaseRows} onRowsChange={(rows) => {
+                  setQuickPurchaseRows(rows)
+                  setTableRows(rows)
+                }} showTotals minWidth="1050px" />
+              </section>
+            ) : null}
+          </div>
+        ) : (
+          <Tables
+            columns={stockColumns}
+            defaultRowCount={4}
+            rows={tableRows}
+            onRowsChange={handleRowChange}
+            autocomplete={{ productName: productNames }}
+            restrictToOptions={["productName"]}
+            showTotals
+            minWidth="1050px"
+            stickyHeader
+            focusRowIndex={focusRowIndex}
+          />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

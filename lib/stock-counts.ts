@@ -38,13 +38,23 @@ const piecesFor = (row: { totalPcs: number | null; cartonQty: number | null; pac
   return (row.cartonQty || 0) * packsPerCarton * pcsCount + (row.packQty || 0) * pcsCount + (row.pcsQty || 0)
 }
 
+const approvedInventoryWhere = {
+  OR: [
+    { approvalStatus: "approved" },
+    { approvalStatus: null },
+    { approvalStatus: { isSet: false } },
+  ],
+}
+
 export async function getCountProducts(asOfDate?: Date) {
   const [stocks, sales, normalizedLines, shelfLines, productShelves] = await Promise.all([
     prisma.inventoryStock.findMany({
+      where: { inventory: { is: approvedInventoryWhere } },
       include: { inventory: { select: { date: true, rangeFrom: true, createdAt: true } } },
       orderBy: { createdAt: "asc" },
     }),
     prisma.inventorySale.findMany({
+      where: { inventory: { is: approvedInventoryWhere } },
       include: { inventory: { select: { date: true, rangeFrom: true, createdAt: true } } },
       orderBy: { createdAt: "asc" },
     }),

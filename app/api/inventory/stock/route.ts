@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 
 export async function GET(req: Request) {
@@ -35,12 +36,22 @@ export async function GET(req: Request) {
         total: inventory.total,
         amountPaid: inventory.amountPaid,
         balance: Math.max(inventory.total - inventory.amountPaid, 0),
+        approvalStatus: (inventory as any).approvalStatus ?? "approved",
       })));
     }
 
     const stockModel = (prisma as any).inventoryStock || (prisma as any).inventoryStockItem
     const inventoryStocks = stockModel
       ? await stockModel.findMany({
+          where: {
+            inventory: {
+              OR: [
+                { approvalStatus: "approved" },
+                { approvalStatus: null },
+                { approvalStatus: { isSet: false } },
+              ],
+            },
+          },
           orderBy: { createdAt: "desc" },
           select: {
             productName: true,
@@ -148,6 +159,9 @@ export async function POST(req: Request) {
   try {
     const body = await req.json()
     const { date, rows } = body
+    const source = body.source === "count" ? "count" : "stock"
+    const session = await auth()
+    const role = session?.user?.role?.trim().toLowerCase()
     const localSyncId = typeof body.localSyncId === "string" ? body.localSyncId : undefined
 
     if (localSyncId) {
@@ -159,12 +173,73 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No rows provided" }, { status: 400 })
     }
 
+    if (source === "count") {
+      if (role !== "admin" && role !== "staff") {
+        return NextResponse.json({ error: "Admin or staff access required" }, { status: 403 })
+      }
+      const names = rows.map((row: any) => String(row.productName || "").trim())
+      if (names.some((name) => !name)) {
+        return NextResponse.json({ error: "Every stock row must select a product" }, { status: 400 })
+      }
+      for (const row of rows) {
+        const carton = Boolean(row.carton)
+        const pack = Boolean(row.pack)
+        const cartonQty = carton ? Number(row.cartonQty) : 0
+        const packsPerCarton = carton ? Number(row.packsPerCarton) : 1
+        const packQty = pack ? Number(row.packQty) : 0
+        const pcsCount = carton || pack ? Number(row.pcsCount) : 1
+        const pcsQty = row.pcsQty === "" || row.pcsQty == null ? 0 : Number(row.pcsQty)
+        const totalPcs = cartonQty * packsPerCarton * pcsCount + packQty * pcsCount + pcsQty
+        const costPrice = Number(row.costPrice)
+        const hasSalesPrice = [
+          carton && Number(row.cartonSalesPrice) > 0,
+          pack && Number(row.packSalesPrice) > 0,
+          Number(row.pcsSalesPrice) > 0,
+        ].some(Boolean)
+        if (
+          !Number.isSafeInteger(totalPcs) || totalPcs <= 0
+          || (carton && (!Number.isSafeInteger(cartonQty) || cartonQty <= 0 || !Number.isSafeInteger(packsPerCarton) || packsPerCarton <= 0 || !Number.isSafeInteger(pcsCount) || pcsCount <= 0))
+          || (pack && (!Number.isSafeInteger(packQty) || packQty <= 0 || !Number.isSafeInteger(pcsCount) || pcsCount <= 0))
+          || !Number.isSafeInteger(pcsQty) || pcsQty < 0
+          || !Number.isFinite(costPrice) || costPrice < 0
+          || !hasSalesPrice
+        ) {
+          return NextResponse.json({ error: `Stock details are invalid for "${row.productName}"` }, { status: 400 })
+        }
+      }
+
+      let uncategorized = await prisma.category.findUnique({ where: { name: "Uncategorized" } })
+      if (!uncategorized) {
+        uncategorized = await prisma.category.create({ data: { name: "Uncategorized" } })
+      }
+      for (const name of names) {
+        const existing = await prisma.product.findFirst({
+          where: { name: { equals: name, mode: "insensitive" } },
+          select: { id: true, name: true, price: true },
+        })
+        if (!existing) {
+          await prisma.product.create({
+            data: {
+              name,
+              categoryId: uncategorized.id,
+              price: 0,
+              activeIngredientIds: [],
+              healthConcernIds: [],
+            },
+          })
+        }
+      }
+    }
+
     const amountPaid = Number(body.amountPaid) || 0
     const total = rows.reduce((sum: number, row: any) => sum + (Number(row.costPrice) || 0), 0)
     const stock = await prisma.inventory.create({
       data: {
         type: "stock",
         ...(localSyncId ? { localSyncId } : {}),
+        approvalStatus: source === "count" && role !== "admin" ? "pending" : "approved",
+        createdById: session?.user?.id ?? undefined,
+        staffName: session?.user?.name ?? undefined,
         date: date?.date ? new Date(date.date) : undefined,
         rangeFrom: date?.from ? new Date(date.from) : undefined,
         rangeTo: date?.to ? new Date(date.to) : undefined,

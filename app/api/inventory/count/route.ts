@@ -231,7 +231,8 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   try {
     const session = await auth()
-    if (session?.user?.role !== "admin") return NextResponse.json({ error: "Admin access required" }, { status: 403 })
+    const role = session?.user?.role?.trim().toLowerCase()
+    if (role !== "admin" && role !== "staff") return NextResponse.json({ error: "Admin or staff access required" }, { status: 403 })
     const body = await req.json()
     const id = String(body.id || "")
     if (!id || !Array.isArray(body.lines) || body.lines.length === 0) return NextResponse.json({ error: "Count id and lines are required" }, { status: 400 })
@@ -275,7 +276,8 @@ export async function PUT(req: Request) {
 export async function POST(req: Request) {
   try {
     const session = await auth()
-    if (session?.user?.role !== "admin") return NextResponse.json({ error: "Admin access required" }, { status: 403 })
+    const role = session?.user?.role?.trim().toLowerCase()
+    if (role !== "admin" && role !== "staff") return NextResponse.json({ error: "Admin or staff access required" }, { status: 403 })
     const body = await req.json()
     const { date, shelfId, shelfName, note, lines } = body
 
