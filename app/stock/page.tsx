@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Tables, TableColumn, TableRow } from "@/components/myComponents/tables"
 import { toast } from "sonner"
-import { Check, Loader2, X } from "lucide-react"
+import { Check, Loader2, Trash2, X } from "lucide-react"
 import { useLocalOperationMode } from "@/lib/local-operation-mode"
 import { readLocalProductCatalog } from "@/lib/local-sales"
 import { saveLocalStock } from "@/lib/local-stocks"
@@ -129,6 +129,25 @@ const StockPage = () => {
   )
   const quickPurchaseColumns = useMemo<TableColumn[]>(() => [
     ...stockColumns,
+    {
+      key: "removeLine",
+      label: "Remove",
+      type: "text",
+      className: "w-14 min-w-14",
+      renderCell: (_row, rowIndex) => (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          aria-label={`Remove purchase line ${rowIndex + 1}`}
+          onClick={() => setQuickPurchaseRows((current) => current
+            .filter((_, index) => index !== rowIndex)
+            .map((row, index) => ({ ...row, sn: index + 1 })))}
+        >
+          <Trash2 className="h-4 w-4 text-destructive" />
+        </Button>
+      ),
+    },
   ], [])
 
   const productNames = useMemo(
@@ -482,6 +501,10 @@ const StockPage = () => {
         router.push("/stock")
       } else {
         setTableRows(Array.from({ length: 4 }, createBlankStockRow))
+        setQuickPurchaseRows([])
+        setQuickSelectedProduct("")
+        setQuickSearch("")
+        setQuickDraftRows([createBlankStockRow()])
         setCompanyName("")
         setRepName("")
         setAmountPaid("")
@@ -645,7 +668,7 @@ const StockPage = () => {
           />
         </div>
         {entryMode === "quick" ? (
-          <div className="space-y-4">
+          <>
             <div className="relative mx-auto max-w-xl">
               <Label htmlFor="quick-stock-product">Select product to stock</Label>
               <input
@@ -727,7 +750,7 @@ const StockPage = () => {
                 }} showTotals showAddRow={false} minWidth="1050px" stickyHeader />
               </section>
             ) : null}
-          </div>
+          </>
         ) : (
           <Tables
             columns={stockColumns}
