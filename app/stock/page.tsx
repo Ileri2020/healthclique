@@ -123,6 +123,13 @@ const StockPage = () => {
   const [quickDraftRows, setQuickDraftRows] = useState<TableRow[]>([createBlankStockRow()])
   const [quickPurchaseRows, setQuickPurchaseRows] = useState<TableRow[]>([])
   const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
+  const quickDraftColumns = useMemo(
+    () => stockColumns.filter((column) => !["sn", "productName"].includes(column.key)),
+    []
+  )
+  const quickPurchaseColumns = useMemo<TableColumn[]>(() => [
+    ...stockColumns,
+  ], [])
 
   const productNames = useMemo(
     () => cachedProducts,
@@ -436,7 +443,7 @@ const StockPage = () => {
 
   const handleSubmit = async (saveMode: "online" | "offline" = operationMode) => {
     if (saveState === "saving") return
-    const validRows = tableRows.filter((row) => row.productName)
+    const validRows = (entryMode === "quick" ? quickPurchaseRows : tableRows).filter((row) => row.productName)
     const invalidRow = validRows.find((row) => {
       if (row.costPrice === "" || row.costPrice === undefined || Number.isNaN(Number(row.costPrice))) return true
       const hasCartonPrice = row.carton && (row.cartonSalesPrice !== "" && row.cartonSalesPrice !== undefined && row.cartonSalesPrice !== null)
@@ -662,7 +669,7 @@ const StockPage = () => {
                       onMouseDown={(event) => {
                         event.preventDefault()
                         setQuickSelectedProduct(name)
-                        setQuickSearch(name)
+                        setQuickSearch("")
                         setQuickDraftRows([{ ...createBlankStockRow(), productName: name }])
                       }}
                     >
@@ -688,7 +695,7 @@ const StockPage = () => {
                     <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickDraftRows([createBlankStockRow()]) }}>Clear</Button>
                   </div>
                 </div>
-                <Tables columns={stockColumns} rows={quickDraftRows} onRowsChange={setQuickDraftRows} defaultRowCount={1} showTotals minWidth="1050px" />
+                <Tables columns={quickDraftColumns} rows={quickDraftRows} onRowsChange={setQuickDraftRows} defaultRowCount={1} showTotals showAddRow={false} minWidth="1050px" />
                 <div className="flex justify-end">
                   <Button type="button" onClick={() => {
                     const line = quickDraftRows[0]
@@ -714,10 +721,10 @@ const StockPage = () => {
             {quickPurchaseRows.length > 0 ? (
               <section className="space-y-3 rounded-lg border bg-background/70 p-4">
                 <h2 className="font-semibold">Products in this purchase</h2>
-                <Tables columns={stockColumns} rows={quickPurchaseRows} onRowsChange={(rows) => {
+                <Tables columns={quickPurchaseColumns} rows={quickPurchaseRows} onRowsChange={(rows) => {
                   setQuickPurchaseRows(rows)
                   setTableRows(rows)
-                }} showTotals minWidth="1050px" />
+                }} showTotals showAddRow={false} minWidth="1050px" stickyHeader />
               </section>
             ) : null}
           </div>
@@ -758,10 +765,10 @@ const StockPage = () => {
           {saveState === "idle" ? (editId ? "Edit stock" : "Save stock") : null}
         </Button>}
         <span className="text-sm text-muted-foreground">Selected: {currentLabel}</span>
-        <span className="text-sm font-medium">Total: ₦{tableRows.reduce((sum, row) => sum + (Number(row.costPrice) || 0), 0).toLocaleString()}</span>
+        <span className="text-sm font-medium">Total: ₦{(entryMode === "quick" ? quickPurchaseRows : tableRows).reduce((sum, row) => sum + (Number(row.costPrice) || 0), 0).toLocaleString()}</span>
         <Label htmlFor="amount-paid">Amount paid</Label>
         <input id="amount-paid" type="number" min="0" className="w-36 rounded border bg-transparent px-3 py-2 text-sm" value={amountPaid} onChange={(event) => { setSaveState("idle"); setAmountPaid(event.target.value) }} />
-        <span className="text-sm font-medium">Balance: {Number(amountPaid) >= tableRows.reduce((sum, row) => sum + (Number(row.costPrice) || 0), 0) ? <Check className="inline h-5 w-5 text-green-600" aria-label="Paid in full" /> : `₦${Math.max(tableRows.reduce((sum, row) => sum + (Number(row.costPrice) || 0), 0) - (Number(amountPaid) || 0), 0).toLocaleString()}`}</span>
+        <span className="text-sm font-medium">Balance: {Number(amountPaid) >= (entryMode === "quick" ? quickPurchaseRows : tableRows).reduce((sum, row) => sum + (Number(row.costPrice) || 0), 0) ? <Check className="inline h-5 w-5 text-green-600" aria-label="Paid in full" /> : `₦${Math.max((entryMode === "quick" ? quickPurchaseRows : tableRows).reduce((sum, row) => sum + (Number(row.costPrice) || 0), 0) - (Number(amountPaid) || 0), 0).toLocaleString()}`}</span>
         {loadingProducts ? <span className="text-sm">Loading products...</span> : null}
       </div>
     </div>
