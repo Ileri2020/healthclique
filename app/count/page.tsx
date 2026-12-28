@@ -1360,7 +1360,7 @@ export default function StockCountPage() {
       </div>
 
       {/* Main Table */}
-      {selectedShelfFilter ? (
+      {countMode === "multi" && selectedShelfFilter ? (
         <div ref={tableTopRef} className="w-full max-w-full overflow-x-auto touch-pan-x touch-pan-y scrollbar-thin [webkit-overflow-scrolling:touch] [overscroll-behavior-x:contain] rounded-lg border">
           <Table className="bg-foreground/10 min-w-[1100px]">
           <TableHeader>
@@ -1525,7 +1525,7 @@ export default function StockCountPage() {
         </div>
       ) : null}
 
-      <div className="fixed bottom-5 right-5 z-40 flex gap-2">
+      {countMode === "multi" ? <div className="fixed bottom-5 right-5 z-40 flex gap-2">
         {dailyCountSaved && !editingSavedCount ? (
           <Button type="button" onClick={() => { setEditingSavedCount(true); setSaveState("idle") }} className="h-12 gap-2 rounded-full px-6 shadow-xl">
             <Check className="h-4 w-4" />Edit count for this day
@@ -1540,9 +1540,9 @@ export default function StockCountPage() {
         </> : <Button type="button" onClick={() => void handleSaveStockCount("online")} disabled={saving || saveState === "saved"} className="h-12 gap-2 rounded-full px-6 shadow-xl">
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{editingSavedCount ? "Save count edits" : "Save count"}
         </Button>}
-      </div>
+      </div> : null}
 
-      {selectedShelfFilter && !loading && paginatedProducts.length > 0 && totalPages > 1 ? (
+      {countMode === "multi" && selectedShelfFilter && !loading && paginatedProducts.length > 0 && totalPages > 1 ? (
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button variant="outline" onClick={() => { setCurrentPage((page) => Math.max(1, page - 1)); tableTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }) }} disabled={currentPage === 1}>Previous</Button>
           {pageNumbers.map((page) => (
