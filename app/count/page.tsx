@@ -226,6 +226,12 @@ export default function StockCountPage() {
   const [quickMergeSelectedNames, setQuickMergeSelectedNames] = useState<string[]>([])
   const [quickCountPcs, setQuickCountPcs] = useState("")
   const [quickCountExpiry, setQuickCountExpiry] = useState("")
+  const [quickCountUnit, setQuickCountUnit] = useState<"pieces" | "packages">("pieces")
+  const [quickCountCartons, setQuickCountCartons] = useState("")
+  const [quickCountPacks, setQuickCountPacks] = useState("")
+  const [quickCountLoose, setQuickCountLoose] = useState("")
+  const [quickAutoExpected, setQuickAutoExpected] = useState(false)
+  const [quickInsertBefore, setQuickInsertBefore] = useState("")
   const [quickCountLines, setQuickCountLines] = useState<Array<{ productName: string; countedPcs: number; expiry: string }>>([])
 
   // Header controls state
@@ -758,6 +764,17 @@ export default function StockCountPage() {
   const quickMergeSourceNames = quickMergeTargetName
     ? quickMergeSelectedNames.filter((name) => countProductKey(name) !== countProductKey(quickMergeTargetName))
     : []
+  const quickSelectedCountProduct = quickSelectedProductName
+    ? products.find((item) => countProductKey(item.productName) === countProductKey(quickSelectedProductName))
+    : undefined
+  const hasQuickPhysicalCount = quickCountUnit === "pieces"
+    ? quickCountPcs !== ""
+    : quickCountCartons !== "" || quickCountPacks !== "" || quickCountLoose !== ""
+  const quickEnteredPhysicalCount = quickCountUnit === "pieces"
+    ? Number(quickCountPcs || 0)
+    : (Number(quickCountCartons || 0) * (quickSelectedCountProduct?.packsPerCarton || 1) * (quickSelectedCountProduct?.piecesPerPack || 1))
+      + (Number(quickCountPacks || 0) * (quickSelectedCountProduct?.piecesPerPack || 1))
+      + Number(quickCountLoose || 0)
 
   const toggleQuickMergeProduct = (name: string) => {
     setQuickMergeSelectedNames((current) => {
@@ -1019,8 +1036,7 @@ export default function StockCountPage() {
             }} />
             Use unstocked imports or create a new product
           </label>
-          {!stockSourceEnabled ? (
-            <>
+          <>
               <section className="rounded-lg border bg-card p-4">
                 <div className="relative space-y-3">
               <Label htmlFor="quick-count-product">Search stocked product</Label>
@@ -1100,50 +1116,132 @@ export default function StockCountPage() {
                 </section>
               ) : quickSelectedProductName ? (
                 <section className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <div>
                       <p className="text-xs uppercase text-muted-foreground">Selected product</p>
                       <h2 className="text-lg font-bold">{quickSelectedProductName}</h2>
                     </div>
-                    <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setQuickMergeSelectedNames([]); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <Label htmlFor="quick-count-pcs">Counted pieces</Label>
-                      <Input id="quick-count-pcs" type="number" min="0" value={quickCountPcs} onChange={(event) => setQuickCountPcs(event.target.value)} />
+                    <div className="flex gap-2">
+                      {canMergeProducts ? <Button type="button" variant="outline" size="icon" title="Merge products" onClick={() => { setMergeSource(quickSelectedProductName); setMergeTarget(""); setSelectedMergeProducts([]); setMergeDialogOpen(true) }}><GitMerge className="h-4 w-4" /></Button> : null}
+                      <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setQuickMergeSelectedNames([]); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry(""); setQuickCountCartons(""); setQuickCountPacks(""); setQuickCountLoose("") }}>Clear</Button>
                     </div>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <Label htmlFor="quick-count-unit">Count unit</Label>
+                      <select id="quick-count-unit" className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm" value={quickCountUnit} onChange={(event) => setQuickCountUnit(event.target.value as "pieces" | "packages")}>
+                        <option value="pieces">Pieces</option>
+                        <option value="packages">Carton / pack / loose pieces</option>
+                      </select>
+                    </div>
+                    {quickCountUnit === "pieces" ? (
+                      <div>
+                        <Label htmlFor="quick-count-pcs">Physical count (pcs)</Label>
+                        <Input id="quick-count-pcs" type="number" min="0" value={quickCountPcs} onChange={(event) => setQuickCountPcs(event.target.value)} />
+                      </div>
+                    ) : (
+                      <>
+                        <div><Label htmlFor="quick-count-cartons">Cartons</Label><Input id="quick-count-cartons" type="number" min="0" value={quickCountCartons} onChange={(event) => setQuickCountCartons(event.target.value)} /></div>
+                        <div><Label htmlFor="quick-count-packs">Packs</Label><Input id="quick-count-packs" type="number" min="0" value={quickCountPacks} onChange={(event) => setQuickCountPacks(event.target.value)} /></div>
+                        <div><Label htmlFor="quick-count-loose">Loose pieces</Label><Input id="quick-count-loose" type="number" min="0" value={quickCountLoose} onChange={(event) => setQuickCountLoose(event.target.value)} /></div>
+                      </>
+                    )}
                     <div>
                       <Label htmlFor="quick-count-expiry">Expiry</Label>
                       <Input id="quick-count-expiry" type="date" value={quickCountExpiry} onChange={(event) => setQuickCountExpiry(event.target.value)} />
+                    </div>
+                    <label className="flex items-center gap-2 rounded border p-3 text-sm">
+                      <input type="checkbox" checked={quickAutoExpected} onChange={(event) => {
+                        const checked = event.target.checked
+                        setQuickAutoExpected(checked)
+                        if (checked) {
+                          setQuickCountUnit("pieces")
+                          setQuickCountPcs(String(quickSelectedCountProduct?.availablePieces ?? 0))
+                          setQuickCountCartons("")
+                          setQuickCountPacks("")
+                          setQuickCountLoose("")
+                        }
+                      }} />
+                      Use expected
+                    </label>
+                    <div className="rounded border p-3 text-sm">
+                      <p className="text-muted-foreground">Expected / shelf</p>
+                      <p className="font-semibold">{(quickSelectedCountProduct?.availablePieces ?? 0).toLocaleString()} pcs · {quickSelectedCountProduct?.shelfName || "Unassigned"}</p>
+                      <p className="mt-1 text-muted-foreground">Difference</p>
+                      <p className="font-semibold">
+                        {hasQuickPhysicalCount
+                          ? `${quickEnteredPhysicalCount - (quickSelectedCountProduct?.availablePieces ?? 0) > 0 ? "+" : ""}${(quickEnteredPhysicalCount - (quickSelectedCountProduct?.availablePieces ?? 0)).toLocaleString()} pcs`
+                          : "Enter a physical count"}
+                      </p>
+                    </div>
+                    <div>
+                      <Label htmlFor="quick-count-insert-before">Position in count table</Label>
+                      <select id="quick-count-insert-before" className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm" value={quickInsertBefore} onChange={(event) => setQuickInsertBefore(event.target.value)}>
+                        <option value="">At end of table</option>
+                        {quickCountLines.filter((line) => countProductKey(line.productName) !== countProductKey(quickSelectedProductName)).map((line) => <option key={line.productName} value={countProductKey(line.productName)}>Before {line.productName}</option>)}
+                      </select>
                     </div>
                   </div>
                   <div className="flex justify-end">
                     <Button type="button" onClick={() => {
                       if (!quickSelectedProductName) return
-                      const countedPcs = Number(quickCountPcs)
+                      const product = products.find((item) => countProductKey(item.productName) === countProductKey(quickSelectedProductName))
+                      const countedPcs = quickCountUnit === "pieces"
+                        ? Number(quickCountPcs)
+                        : (Number(quickCountCartons || 0) * (product?.packsPerCarton || 1) * (product?.piecesPerPack || 1)) + (Number(quickCountPacks || 0) * (product?.piecesPerPack || 1)) + Number(quickCountLoose || 0)
                       if (!Number.isFinite(countedPcs) || countedPcs < 0) return toast.error("Enter a valid counted quantity.")
-                      setQuickCountLines((current) => [...current.filter((line) => countProductKey(line.productName) !== countProductKey(quickSelectedProductName)), { productName: quickSelectedProductName, countedPcs, expiry: quickCountExpiry }])
+                      setQuickCountLines((current) => {
+                        const next = [...current.filter((line) => countProductKey(line.productName) !== countProductKey(quickSelectedProductName)), { productName: quickSelectedProductName, countedPcs, expiry: quickCountExpiry }]
+                        if (!quickInsertBefore) return next
+                        const insertIndex = next.findIndex((line) => countProductKey(line.productName) === quickInsertBefore)
+                        if (insertIndex < 0) return next
+                        const line = next.pop()!
+                        next.splice(insertIndex, 0, line)
+                        return next
+                      })
                       setQuickSelectedProductName(null)
                       setSearchTerm("")
                       setQuickCountPcs("")
                       setQuickCountExpiry("")
+                      setQuickCountCartons("")
+                      setQuickCountPacks("")
+                      setQuickCountLoose("")
+                      setQuickInsertBefore("")
                       toast.success("Count added")
                     }}>Add to count table</Button>
                   </div>
                 </section>
               ) : null}
 
-              {countMode === "quick" && !stockSourceEnabled && quickCountLines.length > 0 ? (
+              {countMode === "quick" && quickCountLines.length > 0 ? (
                 <section className="space-y-3 rounded-lg border p-4">
                   <h2 className="font-semibold">Counted products</h2>
                   <Table>
-                    <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Counted pieces</TableHead><TableHead>Expiry</TableHead></TableRow></TableHeader>
+                    <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Counted pieces</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Remove</TableHead></TableRow></TableHeader>
                     <TableBody>
-                      {quickCountLines.map((line) => (
-                        <TableRow key={countProductKey(line.productName)}>
+                      {quickCountLines.map((line, lineIndex) => (
+                        <TableRow
+                          key={countProductKey(line.productName)}
+                          className="cursor-pointer hover:bg-muted/40"
+                          onClick={() => {
+                            setQuickSelectedProductName(line.productName)
+                            setQuickMergeSelectedNames([])
+                            setQuickCountPcs(String(line.countedPcs))
+                            setQuickCountExpiry(line.expiry)
+                            setQuickCountUnit("pieces")
+                            setQuickCountCartons("")
+                            setQuickCountPacks("")
+                            setQuickCountLoose("")
+                            setQuickAutoExpected(false)
+                            setQuickInsertBefore(quickCountLines[lineIndex + 1] ? countProductKey(quickCountLines[lineIndex + 1].productName) : "")
+                            setSearchTerm("")
+                            setSearchDropdownOpen(false)
+                          }}
+                        >
                           <TableCell>{line.productName}</TableCell>
                           <TableCell>{line.countedPcs}</TableCell>
                           <TableCell>{line.expiry || "-"}</TableCell>
+                          <TableCell className="text-right"><Button type="button" variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); setQuickCountLines((current) => current.filter((item) => countProductKey(item.productName) !== countProductKey(line.productName))) }}>Remove</Button></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -1156,8 +1254,7 @@ export default function StockCountPage() {
                   </div>
                 </section>
               ) : null}
-            </>
-          ) : null}
+          </>
           {stockSourceEnabled ? (
             <section className="rounded-lg border bg-card p-4 space-y-4">
               <div className="relative">
@@ -1256,33 +1353,42 @@ export default function StockCountPage() {
                 </section>
               ) : null}
 
-              {stockLines.length > 0 ? (
-                <section className="space-y-3 rounded-lg border p-4">
-                  <h2 className="text-xl font-semibold">Stock table from Count</h2>
-                  <Table>
-                    <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Total pieces</TableHead><TableHead>Cost</TableHead><TableHead /></TableRow></TableHeader>
-                    <TableBody>
-                      {stockLines.map((line) => (
-                        <TableRow key={countProductKey(line.productName)}>
-                          <TableCell>{line.productName}</TableCell>
-                          <TableCell>{countStockPieces(line).toLocaleString()}</TableCell>
-                          <TableCell>{line.costPrice || "0"}</TableCell>
-                          <TableCell><Button type="button" variant="ghost" onClick={() => setStockLines((current) => current.filter((item) => countProductKey(item.productName) !== countProductKey(line.productName)))}>Remove</Button></TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                  <div className="grid gap-3 md:grid-cols-3">
-                    <Input placeholder="Company name" value={stockCompanyName} onChange={(event) => setStockCompanyName(event.target.value)} />
-                    <Input placeholder="Rep name" value={stockRepName} onChange={(event) => setStockRepName(event.target.value)} />
-                    <Input placeholder="Amount paid" type="number" min="0" value={stockAmountPaid} onChange={(event) => setStockAmountPaid(event.target.value)} />
-                  </div>
-                  <Button type="button" onClick={() => void handleSaveCountStock()} disabled={savingCountStock}>
-                    {savingCountStock ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    Submit stock table
-                  </Button>
-                </section>
-              ) : null}
+            </section>
+          ) : null}
+          {stockLines.length > 0 ? (
+            <section className="space-y-3 rounded-lg border p-4">
+              <h2 className="text-xl font-semibold">Stock table from Count</h2>
+              <Table>
+                <TableHeader><TableRow><TableHead>Product</TableHead><TableHead>Total pieces</TableHead><TableHead>Cost</TableHead><TableHead /></TableRow></TableHeader>
+                <TableBody>
+                  {stockLines.map((line) => (
+                    <TableRow
+                      key={countProductKey(line.productName)}
+                      className="cursor-pointer hover:bg-muted/40"
+                      onClick={() => {
+                        setStockDraft({ ...createCountStockDraft(line.productName), ...line })
+                        setStockSearchTerm(line.productName)
+                        setStockSourceEnabled(true)
+                        setStockLines((current) => current.filter((item) => countProductKey(item.productName) !== countProductKey(line.productName)))
+                      }}
+                    >
+                      <TableCell>{line.productName}</TableCell>
+                      <TableCell>{countStockPieces(line).toLocaleString()}</TableCell>
+                      <TableCell>{line.costPrice || "0"}</TableCell>
+                      <TableCell><Button type="button" variant="ghost" onClick={(event) => { event.stopPropagation(); setStockLines((current) => current.filter((item) => countProductKey(item.productName) !== countProductKey(line.productName))) }}>Remove</Button></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <div className="grid gap-3 md:grid-cols-3">
+                <Input placeholder="Company name" value={stockCompanyName} onChange={(event) => setStockCompanyName(event.target.value)} />
+                <Input placeholder="Rep name" value={stockRepName} onChange={(event) => setStockRepName(event.target.value)} />
+                <Input placeholder="Amount paid" type="number" min="0" value={stockAmountPaid} onChange={(event) => setStockAmountPaid(event.target.value)} />
+              </div>
+              <Button type="button" onClick={() => void handleSaveCountStock()} disabled={savingCountStock}>
+                {savingCountStock ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Submit stock table
+              </Button>
             </section>
           ) : null}
         </>

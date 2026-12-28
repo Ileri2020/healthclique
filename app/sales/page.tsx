@@ -142,6 +142,7 @@ const SalesPage = () => {
   const [salesMode, setSalesMode] = useState<"quick" | "multi">("quick")
   const [quickSearch, setQuickSearch] = useState("")
   const [quickSelectedProduct, setQuickSelectedProduct] = useState("")
+  const [quickEditingProduct, setQuickEditingProduct] = useState<string | null>(null)
   const [quickRows, setQuickRows] = useState<TableRow[]>([])
   const [quickCustomerName, setQuickCustomerName] = useState("")
   const [quickPaymentMethod, setQuickPaymentMethod] = useState("cash")
@@ -788,6 +789,7 @@ const SalesPage = () => {
                         onMouseDown={(event) => {
                           event.preventDefault()
                           setQuickSelectedProduct(name)
+                          setQuickEditingProduct(null)
                           setQuickSearch("")
                           setQuickQuantity("1")
                           setQuickUnitPrice(String(price || ""))
@@ -818,7 +820,7 @@ const SalesPage = () => {
                       [quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]: imageUrl,
                     }))}
                   />
-                  <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickQuantity("1"); setQuickUnitPrice("") }}>Clear</Button>
+                  <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickEditingProduct(null); setQuickSearch(""); setQuickQuantity("1"); setQuickUnitPrice("") }}>Clear</Button>
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
@@ -846,6 +848,14 @@ const SalesPage = () => {
                   if (!Number.isFinite(quantity) || quantity < 1) return toast.error("Quantity must be at least 1.")
                   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return toast.error("Enter a valid unit sale price.")
                   setQuickRows((current) => {
+                    const editingIndex = quickEditingProduct
+                      ? current.findIndex((item) => String(item.productName).trim().toLowerCase() === quickEditingProduct.trim().toLowerCase())
+                      : -1
+                    if (editingIndex >= 0) {
+                      return current.map((item, index) => index === editingIndex
+                        ? { ...item, pcsQty: quantity, salesPrice: unitPrice, total: quantity * unitPrice }
+                        : item)
+                    }
                     const existingIndex = current.findIndex((item) => String(item.productName).trim().toLowerCase() === quickSelectedProduct.trim().toLowerCase())
                     if (existingIndex < 0) return [...current, {
                       sn: current.length + 1,
@@ -860,13 +870,14 @@ const SalesPage = () => {
                       ? { ...item, pcsQty: Number(item.pcsQty || 0) + quantity, salesPrice: unitPrice, total: (Number(item.pcsQty || 0) + quantity) * unitPrice }
                       : item)
                   })
+                  setQuickEditingProduct(null)
                   setQuickSelectedProduct("")
                   setQuickSearch("")
                   setQuickQuantity("1")
                   setQuickUnitPrice("")
                   toast.success("Product added to quick sales")
                 }}>
-                  <ShoppingCart className="mr-2 h-4 w-4" />Add to sales list
+                  <ShoppingCart className="mr-2 h-4 w-4" />{quickEditingProduct ? "Update sales line" : "Add to sales list"}
                 </Button>
               </div>
             </section>
@@ -879,12 +890,22 @@ const SalesPage = () => {
                   <thead><tr className="border-b text-muted-foreground"><th className="p-2 text-left">Product</th><th className="p-2 text-right">Quantity</th><th className="p-2 text-right">Unit price</th><th className="p-2 text-right">Total</th><th /></tr></thead>
                   <tbody>
                     {quickRows.map((row, index) => (
-                      <tr key={`${row.productName}-${index}`} className="border-b">
+                      <tr
+                        key={`${row.productName}-${index}`}
+                        className="cursor-pointer border-b hover:bg-muted/40"
+                        onClick={() => {
+                          setQuickSelectedProduct(String(row.productName || ""))
+                          setQuickEditingProduct(String(row.productName || ""))
+                          setQuickSearch("")
+                          setQuickQuantity(String(Number(row.pcsQty) || 1))
+                          setQuickUnitPrice(String(Number(row.salesPrice) || 0))
+                        }}
+                      >
                         <td className="p-2">{row.productName}</td>
                         <td className="p-2 text-right">{Number(row.pcsQty) || 0}</td>
                         <td className="p-2 text-right">₦{Number(row.salesPrice || 0).toLocaleString()}</td>
                         <td className="p-2 text-right font-semibold">₦{Number(row.total || 0).toLocaleString()}</td>
-                        <td className="p-2 text-right"><Button type="button" variant="ghost" size="sm" onClick={() => setQuickRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}>Remove</Button></td>
+                        <td className="p-2 text-right"><Button type="button" variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); setQuickRows((current) => current.filter((_, rowIndex) => rowIndex !== index)); if (quickEditingProduct === String(row.productName || "")) setQuickEditingProduct(null) }}>Remove</Button></td>
                       </tr>
                     ))}
                   </tbody>

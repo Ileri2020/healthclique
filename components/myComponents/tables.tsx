@@ -51,6 +51,7 @@ interface TablesProps {
   stickyHeader?: boolean
   readOnly?: boolean
   showAddRow?: boolean
+  onRowClick?: (row: TableRow, rowIndex: number) => void
   focusRowIndex?: number
   extraActions?: ReactNode
   snRestartKey?: string
@@ -77,6 +78,7 @@ export function Tables({
   stickyHeader = false,
   readOnly = false,
   showAddRow = true,
+  onRowClick,
   focusRowIndex,
   extraActions,
   snRestartKey,
@@ -291,7 +293,13 @@ export function Tables({
               : 0
             const isGroupEnd = groupTotalKey && (!activeRows[rowIndex + 1] || Boolean(activeRows[rowIndex + 1][groupTotalKey]))
             return <Fragment key={rowIndex}>
-            <TableRow className="border-b border-background border-2">
+            <TableRow
+              className={`border-b border-background border-2 ${onRowClick ? "cursor-pointer hover:bg-muted/40" : ""}`}
+              onClick={(event) => {
+                if (!onRowClick || (event.target instanceof Element && event.target.closest("button, input, select, textarea, a, [role='button']"))) return
+                onRowClick(row, rowIndex)
+              }}
+            >
               {columns.map((column) => {
                 const value = row[column.key]
                 const isSn = column.key === "sn"

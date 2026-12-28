@@ -747,6 +747,15 @@ const StockPage = () => {
                 <Tables columns={quickPurchaseColumns} rows={quickPurchaseRows} onRowsChange={(rows) => {
                   setQuickPurchaseRows(rows)
                   setTableRows(rows)
+                }} onRowClick={(row, rowIndex) => {
+                  setQuickSelectedProduct(String(row.productName || ""))
+                  setQuickSearch("")
+                  setQuickDraftRows([{ ...createBlankStockRow(), ...row }])
+                  const rows = quickPurchaseRows
+                    .filter((_, index) => index !== rowIndex)
+                    .map((item, index) => ({ ...item, sn: index + 1 }))
+                  setQuickPurchaseRows(rows)
+                  setTableRows(rows)
                 }} showTotals showAddRow={false} minWidth="1050px" stickyHeader />
               </section>
             ) : null}
