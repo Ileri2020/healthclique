@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { findUnknownInventorySaleProducts, getPreviouslyStockedOrSoldProductNames } from "@/lib/inventory-sales-validation"
 
 const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
 const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
@@ -93,6 +94,10 @@ export async function POST(req: Request) {
     if (Array.isArray(body.sections)) {
       const sections = body.sections.filter((section: any) => Array.isArray(section.rows) && section.rows.length > 0)
       if (!sections.length) return NextResponse.json({ error: "No rows provided" }, { status: 400 })
+      const allowedNames = await getPreviouslyStockedOrSoldProductNames()
+      const unknown = findUnknownInventorySaleProducts(sections.flatMap((section: any) => section.rows), allowedNames)
+      if (unknown.length)
+        return NextResponse.json({ error: `Only previously stocked or sold products can be sold. Unknown product(s): ${unknown.join(", ")}` }, { status: 400 })
 
       const sales = []
       for (const section of sections) {
@@ -119,6 +124,10 @@ export async function POST(req: Request) {
     if (!Array.isArray(rows) || rows.length === 0) {
       return NextResponse.json({ error: "No rows provided" }, { status: 400 })
     }
+    const allowedNames = await getPreviouslyStockedOrSoldProductNames()
+    const unknown = findUnknownInventorySaleProducts(rows, allowedNames)
+    if (unknown.length)
+      return NextResponse.json({ error: `Only previously stocked or sold products can be sold. Unknown product(s): ${unknown.join(", ")}` }, { status: 400 })
 
     const sales = await prisma.inventory.create({
       data: {

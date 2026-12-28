@@ -107,6 +107,9 @@ const createCustomerSection = (): SalesCustomerSection => ({
   groupPayments: [{ paymentMethod: "", cashPaid: "", posPayment: "", change: "" }],
 })
 
+const normalizeSaleProductName = (name: unknown) =>
+  String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase()
+
 const SalesPage = () => {
   const { data: session, status } = useSession()
   const { isLocal: localDev, mode: operationMode, ready: modeReady } = useLocalOperationMode()
@@ -640,6 +643,19 @@ const SalesPage = () => {
 
   const handleSubmit = async (saveMode: "online" | "offline" = operationMode) => {
     if (saveState === "saving") return
+    const allowedProducts = new Set(productNames.map(normalizeSaleProductName).filter(Boolean))
+    const unknownProducts = Array.from(new Set(
+      customerSections.flatMap((section) =>
+        section.rows.map((row) => String(row.productName ?? "").trim())
+      ).filter((name) => {
+        const normalized = normalizeSaleProductName(name)
+        return Boolean(normalized) && !allowedProducts.has(normalized)
+      })
+    ))
+    if (unknownProducts.length) {
+      toast.error(`Only previously stocked or sold products can be sold. Unknown product(s): ${unknownProducts.join(", ")}`)
+      return
+    }
     const sectionsWithRows = customerSections.map((section) => ({ ...section, validRows: section.rows.filter((row) => row.productName) }))
     const validSections = sectionsWithRows.filter((section) => section.validRows.length > 0)
     const groupedSections = validSections.flatMap((section) => {
@@ -862,10 +878,20 @@ const SalesPage = () => {
               </div>
               <Button type="button" onClick={async () => {
                 if (!quickRows.length) return toast.error("Add at least one product")
-                const response = await fetch("/api/inventory/sales", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
+                const allowedProducts = new Set(productNames.map(normalizeSaleProductName).filter(Boolean))
+                const unknownProducts = Array.from(new Set(
+                  quickRows
+                    .map((row) => String(row.productName ?? "").trim())
+                    .filter((name) => {
+                      const normalized = normalizeSaleProductName(name)
+                      return Boolean(normalized) && !allowedProducts.has(normalized)
+                    })
+                ))
+                if (unknownProducts.length) {
+                  toast.error(`Only previously stocked or sold products can be sold. Unknown product(s): ${unknownProducts.join(", ")}`)
+                  return
+                }
+                const payload = {
                     date: { date: format(selectedDate, "yyyy-MM-dd") },
                     sections: [{
                       customerName: quickCustomerName,
@@ -874,10 +900,27 @@ const SalesPage = () => {
                       posPayment: quickPaymentMethod === "cash" ? 0 : Number(quickCashPaid) || 0,
                       rows: quickRows.map((row) => ({ ...row, customerName: quickCustomerName })),
                     }],
-                  }),
-                })
-                if (!response.ok) return toast.error("Unable to save quick sales")
-                toast.success("Quick sales saved")
+                }
+                if (localDev && operationMode === "offline") {
+                  const localId = typeof crypto !== "undefined" && "randomUUID" in crypto
+                    ? crypto.randomUUID()
+                    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+                  const staffName = localStaffName.trim() || "Local Staff"
+                  saveLocalStaffName(staffName)
+                  saveLocalSale({ localId, savedAt: new Date().toISOString(), staffName, payload })
+                  toast.success("Quick sales saved locally")
+                } else {
+                  const response = await fetch("/api/inventory/sales", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                  })
+                  if (!response.ok) {
+                    const result = await response.json().catch(() => null)
+                    return toast.error(result?.error || "Unable to save quick sales")
+                  }
+                  toast.success("Quick sales saved")
+                }
                 setQuickRows([])
                 setQuickCustomerName("")
                 setQuickCashPaid("")

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { findUnknownInventorySaleProducts, getPreviouslyStockedOrSoldProductNames } from "@/lib/inventory-sales-validation"
 
 const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
 const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
@@ -14,6 +15,10 @@ export async function POST(request: Request) {
     if (!localSaleId || !sections.length) {
       return NextResponse.json({ error: "A local sale ID and at least one sale row are required" }, { status: 400 })
     }
+    const allowedNames = await getPreviouslyStockedOrSoldProductNames()
+    const unknown = findUnknownInventorySaleProducts(sections.flatMap((section: any) => section.rows), allowedNames)
+    if (unknown.length)
+      return NextResponse.json({ error: `Only previously stocked or sold products can be synced. Unknown product(s): ${unknown.join(", ")}` }, { status: 400 })
 
     const synced = []
     for (const [index, section] of sections.entries()) {

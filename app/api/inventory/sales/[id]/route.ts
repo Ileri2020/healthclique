@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
+import { findUnknownInventorySaleProducts, getPreviouslyStockedOrSoldProductNames } from "@/lib/inventory-sales-validation"
 
 const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
 const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
@@ -27,6 +28,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         ? section.rows.map((row: any) => ({ ...row, customerName: row.customerName || section.customerName }))
         : [])
     if (!rows.length) return NextResponse.json({ error: "No rows provided" }, { status: 400 })
+    const allowedNames = await getPreviouslyStockedOrSoldProductNames()
+    const unknown = findUnknownInventorySaleProducts(rows, allowedNames)
+    if (unknown.length)
+      return NextResponse.json({ error: `Only previously stocked or sold products can be sold. Unknown product(s): ${unknown.join(", ")}` }, { status: 400 })
 
     const payment = sections[0] ?? body
 

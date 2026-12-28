@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { isLocalDevelopment, pruneSyncedLocalSales, readLocalSales, updateLocalSale } from "@/lib/local-sales"
+import { isLocalDevelopment, pruneSyncedLocalSales, readLocalSales, saveLocalProductCatalog, updateLocalSale } from "@/lib/local-sales"
 import { pruneSyncedLocalCounts, readLocalCounts, updateLocalCount } from "@/lib/local-counts"
 import { pruneSyncedLocalStocks, readLocalStocks, updateLocalStock } from "@/lib/local-stocks"
 
@@ -50,12 +50,28 @@ export function LocalSalesSyncButton({ fullWidth = false }: Props) {
     const sales = readLocalSales().filter((sale) => !sale.syncedAt)
     const counts = readLocalCounts().filter((count) => !count.syncedAt)
     const stocks = readLocalStocks().filter((stock) => !stock.syncedAt)
-    if (!sales.length && !counts.length && !stocks.length) return
     setSyncing(true)
     let salesSynced = 0
     let countsSynced = 0
     let stocksSynced = 0
+    let catalogRefreshed = false
     const failures: string[] = []
+
+    try {
+      const catalogResponse = await fetch("/api/inventory/sales/catalog", { cache: "no-store" })
+      const catalog = await catalogResponse.json().catch(() => null)
+      if (!catalogResponse.ok) throw new Error(catalog?.error || "Could not refresh the offline product catalog")
+      if (!Array.isArray(catalog?.productNames) || !catalog?.stockPricing)
+        throw new Error("The product catalog response was incomplete")
+      saveLocalProductCatalog({
+        productNames: catalog.productNames.filter((name: unknown) => typeof name === "string" && Boolean(name.trim())),
+        stockPricing: catalog.stockPricing,
+        stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [],
+      })
+      catalogRefreshed = true
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : "Could not refresh the offline product catalog")
+    }
 
     for (const sale of sales) {
       try {
@@ -110,6 +126,8 @@ export function LocalSalesSyncButton({ fullWidth = false }: Props) {
     pruneSyncedLocalStocks()
     if (failures.length) {
       toast.error(`${salesSynced} sales, ${countsSynced} counts, and ${stocksSynced} stock intakes synced; ${failures.length} item(s) need retry. ${failures[0]}`)
+    } else if (!sales.length && !counts.length && !stocks.length) {
+      toast.success(catalogRefreshed ? "Offline product catalog refreshed" : "Offline sync complete")
     } else {
       toast.success(`${salesSynced} sale${salesSynced === 1 ? "" : "s"}, ${countsSynced} count${countsSynced === 1 ? "" : "s"}, and ${stocksSynced} stock intake${stocksSynced === 1 ? "" : "s"} synced`)
     }
@@ -128,7 +146,7 @@ export function LocalSalesSyncButton({ fullWidth = false }: Props) {
       type="button"
       variant="outline"
       onClick={() => void syncOfflineData()}
-      disabled={syncing || totalPending === 0}
+      disabled={syncing}
       className={fullWidth ? "w-full justify-start gap-2" : "shrink-0 gap-2 px-3"}
       aria-label={`Sync ${pendingSales} local sales, ${pendingCounts} stock counts, and ${pendingStocks} stock intakes to database`}
       title="Offline sales, stock counts, and stock intakes stay on this device until synced. Synced records are removed locally after 3 days."
