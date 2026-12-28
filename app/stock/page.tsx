@@ -119,14 +119,11 @@ const StockPage = () => {
   const [savedStockPricing, setSavedStockPricing] = useState<Record<string, SavedStockPricing>>({})
   const [entryMode, setEntryMode] = useState<"quick" | "multi">("quick")
   const [quickSearch, setQuickSearch] = useState("")
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false)
   const [quickSelectedProduct, setQuickSelectedProduct] = useState("")
   const [quickDraftRows, setQuickDraftRows] = useState<TableRow[]>([createBlankStockRow()])
   const [quickPurchaseRows, setQuickPurchaseRows] = useState<TableRow[]>([])
   const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
-  const quickDraftColumns = useMemo(
-    () => stockColumns.filter((column) => !["sn", "productName"].includes(column.key)),
-    []
-  )
   const quickPurchaseColumns = useMemo<TableColumn[]>(() => [
     ...stockColumns,
     {
@@ -154,6 +151,12 @@ const StockPage = () => {
     () => cachedProducts,
     [cachedProducts]
   )
+  const quickProductSuggestions = useMemo(() => {
+    const query = quickSearch.trim().toLowerCase()
+    return productNames
+      .filter((name) => !query || name.toLowerCase().includes(query))
+      .slice(0, 12)
+  }, [productNames, quickSearch])
 
   useEffect(() => {
     if (!modeReady) return
@@ -276,11 +279,15 @@ const StockPage = () => {
   const loadInventoryProducts = async () => {
     setLoadingProducts(true)
     try {
-      const response = await fetch("/api/inventory/products")
+      const response = await fetch("/api/inventory/products?withPrices=true", { cache: "no-store" })
+      if (!response.ok) throw new Error("Unable to load inventory products")
       const data = await response.json()
-      setCachedProducts(
-        Array.isArray(data) ? data.filter((item): item is string => typeof item === "string") : []
-      )
+      const names = Array.isArray(data)
+        ? data.map((item) => typeof item === "string" ? item : item?.name)
+          .filter((name): name is string => typeof name === "string" && Boolean(name.trim()))
+          .map((name) => name.trim())
+        : []
+      setCachedProducts(Array.from(new Set(names)))
     } catch (error) {
       console.error(error)
       toast.error("Unable to load inventory products")
@@ -293,10 +300,11 @@ const StockPage = () => {
     return format(entryDate, "PPP")
   }, [entryDate])
 
-  const handleRowChange = (rows: TableRow[]) => {
+  const handleRowChange = (rows: TableRow[], target: "multi" | "quick" = "multi") => {
     setSaveState((current) => current === "saving" ? current : "idle")
+    const previousRows = target === "quick" ? quickDraftRows : tableRows
     const normalizedRows = rows.map((row, rowIndex) => {
-      const previousRow = tableRows[rowIndex]
+      const previousRow = previousRows[rowIndex]
       const stockInfo = typeof row.productName === "string"
         ? savedStockPricing[row.productName.trim().toLowerCase()]
         : undefined
@@ -457,7 +465,17 @@ const StockPage = () => {
       }
     })
 
-    setTableRows(normalizedRows)
+    if (target === "quick") setQuickDraftRows(normalizedRows)
+    else setTableRows(normalizedRows)
+  }
+
+  const updateQuickDraft = (key: string, value: string | boolean) => {
+    const current = quickDraftRows[0] ?? createBlankStockRow()
+    const column = stockColumns.find((item) => item.key === key)
+    const nextValue = column?.type === "number" && typeof value === "string"
+      ? value === "" ? "" : Number(value)
+      : value
+    handleRowChange([{ ...current, [key]: nextValue }], "quick")
   }
 
   const handleSubmit = async (saveMode: "online" | "offline" = operationMode) => {
@@ -673,27 +691,39 @@ const StockPage = () => {
               <Label htmlFor="quick-stock-product">Select product to stock</Label>
               <input
                 id="quick-stock-product"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={quickSearchOpen}
+                aria-controls="quick-stock-product-options"
                 className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm"
                 value={quickSearch}
                 onChange={(event) => {
                   setQuickSearch(event.target.value)
+                  setQuickSearchOpen(true)
                   if (quickSelectedProduct && event.target.value !== quickSelectedProduct) setQuickSelectedProduct("")
                 }}
+                onClick={() => setQuickSearchOpen(true)}
+                onBlur={() => setQuickSearchOpen(false)}
                 placeholder={loadingProducts ? "Loading products..." : "Search product catalog"}
                 disabled={Boolean(editId)}
               />
-              {quickSearch.trim() && !quickSelectedProduct ? (
-                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
-                  {productNames.filter((name) => name.toLowerCase().includes(quickSearch.trim().toLowerCase())).slice(0, 12).map((name) => (
+              {quickSearchOpen && !quickSelectedProduct ? (
+                <div id="quick-stock-product-options" role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                  {loadingProducts ? <p className="px-3 py-2 text-sm text-muted-foreground">Loading products...</p> : null}
+                  {!loadingProducts && quickProductSuggestions.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">No matching products found.</p> : null}
+                  {!loadingProducts && quickProductSuggestions.map((name) => (
                     <button
                       key={name}
                       type="button"
+                      role="option"
+                      aria-selected={false}
                       className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
                       onMouseDown={(event) => {
                         event.preventDefault()
                         setQuickSelectedProduct(name)
                         setQuickSearch("")
-                        setQuickDraftRows([{ ...createBlankStockRow(), productName: name }])
+                        setQuickSearchOpen(false)
+                        handleRowChange([{ ...createBlankStockRow(), productName: name }], "quick")
                       }}
                     >
                       {name}
@@ -718,7 +748,88 @@ const StockPage = () => {
                     <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickDraftRows([createBlankStockRow()]) }}>Clear</Button>
                   </div>
                 </div>
-                <Tables columns={quickDraftColumns} rows={quickDraftRows} onRowsChange={setQuickDraftRows} defaultRowCount={1} showTotals showAddRow={false} minWidth="1050px" />
+                {quickDraftRows[0] ? (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm">
+                      <input type="checkbox" checked={Boolean(quickDraftRows[0].carton)} onChange={(event) => updateQuickDraft("carton", event.target.checked)} />
+                      Carton
+                    </label>
+                    <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm">
+                      <input type="checkbox" checked={Boolean(quickDraftRows[0].pack)} onChange={(event) => updateQuickDraft("pack", event.target.checked)} />
+                      Pack
+                    </label>
+                    <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm">
+                      <input type="checkbox" checked={Boolean(quickDraftRows[0].wholesale)} onChange={(event) => updateQuickDraft("wholesale", event.target.checked)} />
+                      Wholesale pricing
+                    </label>
+                    {quickDraftRows[0]._oldPcsRate !== "" && quickDraftRows[0]._oldPcsRate !== undefined ? (
+                      <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm text-amber-700 dark:text-amber-400">
+                        <input type="checkbox" checked={Boolean(quickDraftRows[0].usePreviousPcsRate)} onChange={(event) => updateQuickDraft("usePreviousPcsRate", event.target.checked)} />
+                        Previous piece rate ₦{Number(quickDraftRows[0]._oldPcsRate).toLocaleString()}
+                      </label>
+                    ) : null}
+                    {quickDraftRows[0].carton ? (
+                      <>
+                        <div>
+                          <Label htmlFor="quick-stock-carton-qty">Carton quantity</Label>
+                          <input id="quick-stock-carton-qty" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].cartonQty ?? "")} onChange={(event) => updateQuickDraft("cartonQty", event.target.value)} />
+                        </div>
+                        <div>
+                          <Label htmlFor="quick-stock-packs-per-carton">Packs per carton</Label>
+                          <input id="quick-stock-packs-per-carton" type="number" min="1" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packsPerCarton ?? "")} onChange={(event) => updateQuickDraft("packsPerCarton", event.target.value)} />
+                        </div>
+                      </>
+                    ) : null}
+                    {quickDraftRows[0].pack ? (
+                      <div>
+                        <Label htmlFor="quick-stock-pack-qty">Pack quantity</Label>
+                        <input id="quick-stock-pack-qty" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packQty ?? "")} onChange={(event) => updateQuickDraft("packQty", event.target.value)} />
+                      </div>
+                    ) : null}
+                    {quickDraftRows[0].carton || quickDraftRows[0].pack ? (
+                      <div>
+                        <Label htmlFor="quick-stock-pieces-per-pack">Pieces per pack</Label>
+                        <input id="quick-stock-pieces-per-pack" type="number" min="1" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsCount ?? "")} onChange={(event) => updateQuickDraft("pcsCount", event.target.value)} />
+                      </div>
+                    ) : null}
+                    <div>
+                      <Label htmlFor="quick-stock-loose-pieces">Loose pieces</Label>
+                      <input id="quick-stock-loose-pieces" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsQty ?? "")} onChange={(event) => updateQuickDraft("pcsQty", event.target.value)} />
+                    </div>
+                    <div className="rounded-lg border bg-background p-3">
+                      <p className="text-sm text-muted-foreground">Total pieces</p>
+                      <p className="mt-1 text-lg font-semibold">{Number(quickDraftRows[0].totalPcs || 0).toLocaleString()} pcs</p>
+                    </div>
+                    <div>
+                      <Label htmlFor="quick-stock-cost">Purchase cost</Label>
+                      <input id="quick-stock-cost" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].costPrice ?? "")} onChange={(event) => updateQuickDraft("costPrice", event.target.value)} />
+                    </div>
+                    <div className="rounded-lg border bg-background p-3">
+                      <p className="text-sm text-muted-foreground">Cost per piece</p>
+                      <p className="mt-1 text-lg font-semibold">₦{Number(quickDraftRows[0].pcsRate || 0).toLocaleString()}</p>
+                    </div>
+                    {quickDraftRows[0].carton ? (
+                      <div>
+                        <Label htmlFor="quick-stock-carton-price">Carton sales price</Label>
+                        <input id="quick-stock-carton-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].cartonSalesPrice ?? "")} onChange={(event) => updateQuickDraft("cartonSalesPrice", event.target.value)} />
+                      </div>
+                    ) : null}
+                    {quickDraftRows[0].pack ? (
+                      <div>
+                        <Label htmlFor="quick-stock-pack-price">Pack sales price</Label>
+                        <input id="quick-stock-pack-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packSalesPrice ?? "")} onChange={(event) => updateQuickDraft("packSalesPrice", event.target.value)} />
+                      </div>
+                    ) : null}
+                    <div>
+                      <Label htmlFor="quick-stock-piece-price">Piece sales price</Label>
+                      <input id="quick-stock-piece-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsSalesPrice ?? "")} onChange={(event) => updateQuickDraft("pcsSalesPrice", event.target.value)} />
+                    </div>
+                    <div>
+                      <Label htmlFor="quick-stock-expiry">Expiry</Label>
+                      <input id="quick-stock-expiry" type="date" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].expiry ?? "")} onChange={(event) => updateQuickDraft("expiry", event.target.value)} />
+                    </div>
+                  </div>
+                ) : null}
                 <div className="flex justify-end">
                   <Button type="button" onClick={() => {
                     const line = quickDraftRows[0]
