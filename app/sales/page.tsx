@@ -15,7 +15,7 @@ import { toast } from "sonner"
 import { readLocalProductCatalog, readLocalStaffName, saveLocalProductCatalog, saveLocalSale, saveLocalStaffName } from "@/lib/local-sales"
 import { saveLocalCountCatalog } from "@/lib/local-counts"
 import { useLocalOperationMode } from "@/lib/local-operation-mode"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { StockProductImageDialog } from "@/components/myComponents/subs/StockProductImageDialog"
 
 const salesColumns: TableColumn[] = [
@@ -758,13 +758,12 @@ const SalesPage = () => {
 
   return (
     <div className="space-y-6 p-6">
-      <Tabs value={salesMode} onValueChange={(value) => setSalesMode(value as "quick" | "multi")} className="w-full">
+      <Tabs value={salesMode} onValueChange={(value) => setSalesMode(value as "quick" | "multi")} className="w-full space-y-4">
         <TabsList aria-label="Sales mode" className="grid w-full max-w-sm grid-cols-2">
           <TabsTrigger value="quick" disabled={Boolean(editId)}>Quick Sales</TabsTrigger>
           <TabsTrigger value="multi" disabled={Boolean(editId)}>Multi Sales</TabsTrigger>
         </TabsList>
-      </Tabs>
-      {salesMode === "quick" ? (
+      <TabsContent value="quick" forceMount className="data-[state=inactive]:hidden">
         <section className="space-y-4">
           {!quickSelectedProduct ? (
             <div className="relative mx-auto max-w-xl">
@@ -961,7 +960,8 @@ const SalesPage = () => {
             </section>
           ) : null}
         </section>
-      ) : (
+      </TabsContent>
+      <TabsContent value="multi" forceMount className="data-[state=inactive]:hidden">
       <>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -1226,7 +1226,8 @@ const SalesPage = () => {
         {loadingProducts ? <span className="text-sm">Loading products...</span> : null}
       </div>
       </>
-      )}
+      </TabsContent>
+      </Tabs>
     </div>
   )
 }
