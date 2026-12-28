@@ -765,19 +765,12 @@ export default function StockCountPage() {
       const next = exists
         ? current.filter((item) => countProductKey(item) !== countProductKey(name))
         : [...current, name]
-      if (next.length > 1) {
-        const target = next[next.length - 1]
-        setQuickSelectedProductName(target)
+      setQuickSelectedProductName(null)
+      setQuickCountPcs("")
+      setQuickCountExpiry("")
+      if (next.length >= 2) {
         setSearchTerm("")
         setSearchDropdownOpen(false)
-        const cumulative = next.reduce((sum, selectedName) => {
-          const product = products.find((item) => countProductKey(item.productName) === countProductKey(selectedName))
-          return sum + (product?.availablePieces ?? 0)
-        }, 0)
-        setQuickCountPcs(String(cumulative))
-      } else {
-        setQuickSelectedProductName(null)
-        setQuickCountPcs("")
       }
       return next
     })
@@ -1017,7 +1010,7 @@ export default function StockCountPage() {
       </Tabs>
 
       {COUNT_STOCK_ENABLED && countMode === "quick" ? (
-        <div className="rounded-lg border bg-card p-4">
+        <>
           <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
             <input type="checkbox" checked={stockSourceEnabled} onChange={(event) => {
               setStockSourceEnabled(event.target.checked)
@@ -1027,7 +1020,9 @@ export default function StockCountPage() {
             Use unstocked imports or create a new product
           </label>
           {!stockSourceEnabled ? (
-            <div className="mt-4 space-y-3">
+            <>
+              <section className="rounded-lg border bg-card p-4">
+                <div className="relative space-y-3">
               <Label htmlFor="quick-count-product">Search stocked product</Label>
               <Input
                 id="quick-count-product"
@@ -1040,7 +1035,7 @@ export default function StockCountPage() {
                 placeholder="Type product name (3+ letters)..."
               />
               {searchDropdownOpen && searchSuggestions.length > 0 ? (
-                <div className="max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
                   {searchSuggestions.map((item) => (
                     <div key={item.productName} className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-accent">
                       <input
@@ -1065,20 +1060,52 @@ export default function StockCountPage() {
                   ))}
                 </div>
               ) : null}
-              {quickSelectedProductName ? (
+                </div>
+              </section>
+              {quickMergeSelectedNames.length > 1 ? (
+                <section className="space-y-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase text-muted-foreground">Merge selected products</p>
+                      <h2 className="text-lg font-bold">{quickMergeTargetName}</h2>
+                      <p className="text-xs text-muted-foreground">Merge {quickMergeSourceNames.join(", ")} into {quickMergeTargetName}</p>
+                    </div>
+                    <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setQuickMergeSelectedNames([]); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="quick-merge-count-pcs">Combined counted pieces</Label>
+                      <Input id="quick-merge-count-pcs" type="number" min="0" value={quickCountPcs} onChange={(event) => setQuickCountPcs(event.target.value)} />
+                    </div>
+                    <div>
+                      <Label htmlFor="quick-merge-expiry">Expiry</Label>
+                      <Input id="quick-merge-expiry" type="date" value={quickCountExpiry} onChange={(event) => setQuickCountExpiry(event.target.value)} />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button type="button" onClick={() => void submitPendingQuickMerge()}>Submit merge for approval</Button>
+                    <Button type="button" variant="secondary" onClick={() => {
+                      if (!quickMergeTargetName) return
+                      const countedPcs = Number(quickCountPcs)
+                      if (!Number.isFinite(countedPcs) || countedPcs < 0) return toast.error("Enter a valid combined counted quantity.")
+                      setQuickCountLines((current) => [...current.filter((line) => countProductKey(line.productName) !== countProductKey(quickMergeTargetName)), { productName: quickMergeTargetName, countedPcs, expiry: quickCountExpiry }])
+                      setQuickSelectedProductName(null)
+                      setQuickMergeSelectedNames([])
+                      setSearchTerm("")
+                      setQuickCountPcs("")
+                      setQuickCountExpiry("")
+                      toast.success("Merged count added")
+                    }}>Add merged count to table</Button>
+                  </div>
+                </section>
+              ) : quickSelectedProductName ? (
                 <section className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-xs uppercase text-muted-foreground">{quickMergeSelectedNames.length > 1 ? "Merge selected products" : "Selected product"}</p>
+                      <p className="text-xs uppercase text-muted-foreground">Selected product</p>
                       <h2 className="text-lg font-bold">{quickSelectedProductName}</h2>
-                      {quickMergeSelectedNames.length > 1 ? <p className="text-xs text-muted-foreground">Merge {quickMergeSourceNames.join(", ")} into {quickMergeTargetName}</p> : null}
                     </div>
-                    <div className="flex gap-2">
-                      {quickMergeSelectedNames.length > 1 ? (
-                        <Button type="button" onClick={() => void submitPendingQuickMerge()}>Submit merge for approval</Button>
-                      ) : null}
-                      <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setQuickMergeSelectedNames([]); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
-                    </div>
+                    <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setQuickMergeSelectedNames([]); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
@@ -1096,9 +1123,6 @@ export default function StockCountPage() {
                       const countedPcs = Number(quickCountPcs)
                       if (!Number.isFinite(countedPcs) || countedPcs < 0) return toast.error("Enter a valid counted quantity.")
                       setQuickCountLines((current) => [...current.filter((line) => countProductKey(line.productName) !== countProductKey(quickSelectedProductName)), { productName: quickSelectedProductName, countedPcs, expiry: quickCountExpiry }])
-                      setProducts((current) => current.map((product) => countProductKey(product.productName) === countProductKey(quickSelectedProductName)
-                        ? { ...product, countedPcs, expiryInput: quickCountExpiry || product.expiryInput }
-                        : product))
                       setQuickSelectedProductName(null)
                       setSearchTerm("")
                       setQuickCountPcs("")
@@ -1132,10 +1156,10 @@ export default function StockCountPage() {
                   </div>
                 </section>
               ) : null}
-            </div>
+            </>
           ) : null}
           {stockSourceEnabled ? (
-            <div className="mt-4 space-y-4">
+            <section className="rounded-lg border bg-card p-4 space-y-4">
               <div className="relative">
                 <Label htmlFor="count-stock-search">Search unstocked import or create new</Label>
                 <Input
@@ -1259,9 +1283,9 @@ export default function StockCountPage() {
                   </Button>
                 </section>
               ) : null}
-            </div>
+            </section>
           ) : null}
-        </div>
+        </>
       ) : null}
 
       {/* Top Search & Filter Bar */}
