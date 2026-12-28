@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import { appKebab } from "@/data/env";
 
 /**
  * VisitTracker
@@ -16,8 +17,8 @@ export function VisitTracker() {
   useEffect(() => {
     if (!pathname) return;
 
-    const storageKey = "health-clique-browser-id";
-    const cookieKey = "health-clique-browser-id";
+    const storageKey = `${appKebab}-browser-id`;
+    const cookieKey = `${appKebab}-browser-id`;
     const isBrowserId = (value: string | null): value is string =>
       !!value && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(value);
 

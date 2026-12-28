@@ -66,6 +66,7 @@ const normalizeState = (state?: string | null): string | null => {
 interface Address {
     id: string;
     address?: string | null;
+    formattedAddress?: string | null;
     city?: string | null;
     state?: string | null;
 }
@@ -74,10 +75,19 @@ export function CartDetails({ cartId, onPaymentSuccess }: CartDetailsProps) {
     const [cart, setCart] = useState<CartData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const { user } = useAppContext();
+    const { user, setUser } = useAppContext();
     const { clearCart, addItem } = useCart();
 
     const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+    const [withDelivery, setWithDelivery] = useState(true);
+    const [deliveryFeeQuote, setDeliveryFeeQuote] = useState(0);
+    const [deliveryDistanceKm, setDeliveryDistanceKm] = useState<number | null>(null);
+    const [deliveryQuoteError, setDeliveryQuoteError] = useState("");
+    const [isQuotingDelivery, setIsQuotingDelivery] = useState(false);
+    const [addressSearch, setAddressSearch] = useState("");
+    const [addressSuggestions, setAddressSuggestions] = useState<Array<{ placeId: string; description: string }>>([]);
+    const [isSearchingAddress, setIsSearchingAddress] = useState(false);
+    const [isLocatingAddress, setIsLocatingAddress] = useState(false);
     const [isEditingName, setIsEditingName] = useState(false);
     const [editedName, setEditedName] = useState("");
 
@@ -184,7 +194,8 @@ export function CartDetails({ cartId, onPaymentSuccess }: CartDetailsProps) {
            await axios.put(`/api/dbhandler?model=cart&id=${cart.id}`, {
                status: "paid",
                total: totalAmount,
-               deliveryFee: deliveryFee
+               deliveryFee: deliveryFee,
+               deliveryAddressId: withDelivery ? selectedAddressId : null,
            });
 
            // 3. Check for affiliate referral and credit commission
@@ -262,10 +273,6 @@ export function CartDetails({ cartId, onPaymentSuccess }: CartDetailsProps) {
         }
     }
 
-    const calculateDeliveryFee = (address?: Address | null): number => {
-        return 3000; // Flat fee for HealthClique for now
-    };
-
     const selectedAddress = user?.addresses?.find((a: Address) => a.id === selectedAddressId);
     
     // Safety check, handles DB nested products correctly if the structure is raw or transformed
@@ -280,11 +287,84 @@ export function CartDetails({ cartId, onPaymentSuccess }: CartDetailsProps) {
 
     const deliveryFee = isLocked
         ? (cart?.deliveryFee ?? 0)
-        : validProducts.length > 0 ? calculateDeliveryFee(selectedAddress) : 0;
+        : withDelivery ? deliveryFeeQuote : 0;
 
     const totalAmount = isLocked
         ? (cart?.total || 0)
         : subtotal + deliveryFee;
+
+    useEffect(() => {
+        if (isLocked || !withDelivery || !selectedAddressId) {
+            setDeliveryFeeQuote(0)
+            setDeliveryDistanceKm(null)
+            setDeliveryQuoteError("")
+            setIsQuotingDelivery(false)
+            return
+        }
+        let active = true
+        setIsQuotingDelivery(true)
+        setDeliveryQuoteError("")
+        axios.post("/api/shipping/quote", { addressId: selectedAddressId })
+            .then((response) => {
+                if (!active) return
+                setDeliveryFeeQuote(Number(response.data.deliveryFee) || 0)
+                setDeliveryDistanceKm(Number(response.data.distanceKm) || 0)
+            })
+            .catch((error) => {
+                if (!active) return
+                setDeliveryFeeQuote(0)
+                setDeliveryDistanceKm(null)
+                setDeliveryQuoteError(axios.isAxiosError(error) ? error.response?.data?.error || "Could not calculate the delivery price." : "Could not calculate the delivery price.")
+            })
+            .finally(() => { if (active) setIsQuotingDelivery(false) })
+        return () => { active = false }
+    }, [isLocked, selectedAddressId, withDelivery])
+
+    const saveMapAddress = async (location: { placeId?: string; latitude?: number; longitude?: number }) => {
+        try {
+            const response = await axios.post("/api/shipping/addresses", {
+                ...location,
+                phone: user?.phone || user?.contact || "",
+            })
+            setUser({ ...user, addresses: [...(user?.addresses || []), response.data] })
+            setSelectedAddressId(response.data.id)
+            setAddressSearch("")
+            setAddressSuggestions([])
+            toast.success("Verified delivery address saved.")
+        } catch (error) {
+            toast.error(axios.isAxiosError(error) ? error.response?.data?.error || "Could not save this verified address." : "Could not save this verified address.")
+        }
+    }
+
+    const searchDeliveryAddresses = async () => {
+        if (addressSearch.trim().length < 3) return toast.error("Enter at least 3 characters to search.")
+        setIsSearchingAddress(true)
+        setAddressSuggestions([])
+        try {
+            const response = await axios.get("/api/shipping/places", { params: { q: addressSearch.trim() } })
+            setAddressSuggestions(response.data.suggestions || [])
+        } catch (error) {
+            toast.error(axios.isAxiosError(error) ? error.response?.data?.error || "Address search is unavailable." : "Address search is unavailable.")
+        } finally {
+            setIsSearchingAddress(false)
+        }
+    }
+
+    const useCurrentLocation = () => {
+        if (!navigator.geolocation) return toast.error("Location services are not available.")
+        setIsLocatingAddress(true)
+        navigator.geolocation.getCurrentPosition(
+            async ({ coords }) => {
+                await saveMapAddress({ latitude: coords.latitude, longitude: coords.longitude })
+                setIsLocatingAddress(false)
+            },
+            () => {
+                setIsLocatingAddress(false)
+                toast.error("Could not access your current location.")
+            },
+            { enableHighAccuracy: true, timeout: 15000 }
+        )
+    }
 
     const handleMakeCurrent = () => {
         if (!cart) return;
@@ -628,25 +708,47 @@ export function CartDetails({ cartId, onPaymentSuccess }: CartDetailsProps) {
                                 <label className="text-sm font-medium flex items-center gap-2">
                                     Delivery Address
                                 </label>
-                                {user?.addresses && user?.addresses.length > 0 ? (
+                                <label className="flex items-center gap-2 text-sm">
+                                    <input type="checkbox" checked={withDelivery} onChange={(event) => setWithDelivery(event.target.checked)} />
+                                    Calculate delivery fee
+                                </label>
+                                {withDelivery ? (
                                     <div className="space-y-2">
-                                        <select
-                                            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                            value={selectedAddressId ?? ""}
-                                            onChange={(e) => setSelectedAddressId(e.target.value)}
-                                        >
-                                            {user.addresses.map((address: Address) => (
-                                                <option key={address.id} value={address.id}>
-                                                    {[address.address, address.city, address.state].filter(Boolean).join(", ")}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        {user?.addresses?.length ? (
+                                            <select
+                                                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                                value={selectedAddressId ?? ""}
+                                                onChange={(event) => setSelectedAddressId(event.target.value)}
+                                            >
+                                                {user.addresses.map((address: Address) => (
+                                                    <option key={address.id} value={address.id}>
+                                                        {[address.formattedAddress || address.address, address.city, address.state].filter(Boolean).join(", ")}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : <p className="text-sm text-destructive">No verified addresses found.</p>}
+                                        <div className="flex gap-2">
+                                            <Input value={addressSearch} onChange={(event) => setAddressSearch(event.target.value)} placeholder="Search a delivery address" />
+                                            <Button type="button" variant="outline" onClick={searchDeliveryAddresses} disabled={isSearchingAddress}>
+                                                {isSearchingAddress ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                                            </Button>
+                                            <Button type="button" variant="outline" onClick={useCurrentLocation} disabled={isLocatingAddress} title="Use current location">
+                                                {isLocatingAddress ? <Loader2 className="h-4 w-4 animate-spin" /> : "GPS"}
+                                            </Button>
+                                        </div>
+                                        {addressSuggestions.length ? (
+                                            <div className="max-h-48 overflow-y-auto rounded-md border bg-background p-1">
+                                                {addressSuggestions.map((suggestion) => (
+                                                    <button key={suggestion.placeId} type="button" className="block w-full rounded px-2 py-2 text-left text-sm hover:bg-accent" onClick={() => void saveMapAddress({ placeId: suggestion.placeId })}>
+                                                        {suggestion.description}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        ) : null}
+                                        {isQuotingDelivery ? <p className="text-xs text-muted-foreground">Calculating road distance…</p> : null}
+                                        {deliveryQuoteError ? <p className="text-xs text-destructive">{deliveryQuoteError}</p> : null}
                                     </div>
-                                ) : (
-                                    <div className="space-y-2">
-                                        <p className="text-sm text-destructive">No addresses found in profile.</p>
-                                    </div>
-                                )}
+                                ) : <p className="text-xs text-muted-foreground">Pickup selected; no delivery fee.</p>}
                             </div>
                         )}
 
@@ -657,10 +759,10 @@ export function CartDetails({ cartId, onPaymentSuccess }: CartDetailsProps) {
 
                         <div className="flex justify-between text-sm">
                             <span className="flex items-center gap-2">
-                                Delivery Fee
-                                {!isLocked && <span className="text-xs text-muted-foreground">({selectedAddress?.state || "Standard"})</span>}
+                                {withDelivery ? "Delivery Fee" : "Pickup"}
+                                {!isLocked && withDelivery ? <span className="text-xs text-muted-foreground">({deliveryDistanceKm !== null ? `${deliveryDistanceKm.toFixed(1)} km` : selectedAddress?.state || "Standard"})</span> : null}
                             </span>
-                            <span>₦{formatPrice(deliveryFee)}</span>
+                            <span>{withDelivery ? `₦${formatPrice(deliveryFee)}` : "₦0"}</span>
                         </div>
 
                         <Separator />

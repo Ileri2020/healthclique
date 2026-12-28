@@ -13,6 +13,7 @@ import { SessionProvider } from "next-auth/react"
 import { usersession } from "@/session";
 import { Session } from "next-auth";
 import { LoginPopup } from "@/components/myComponents/subs/LoginPopup";
+import { SEO_CONFIG, SYSTEM_CONFIG } from "@/data/env";
 
 // import {Roboto} from "next/font/google"
 
@@ -32,23 +33,8 @@ import { LoginPopup } from "@/components/myComponents/subs/LoginPopup";
 // });
 
 const metadata: Metadata = {
-  title: "Health Click",
-  description: "Your one stop shop for health needs",
-};
-
-export const SEO_CONFIG = {
-  description:'Your one stop shop for health needs',
-  fullName: "Health Click",
-  name: "Health Click",
-  slogan: "your health on click always",
-};
-
-export const SYSTEM_CONFIG = {
-  redirectAfterSignIn: "/dashboard/uploads",
-  redirectAfterSignUp: "/dashboard/uploads",
-  // repoName: "relivator",
-  // repoOwner: "blefnk",
-  // repoStars: true,
+  title: SEO_CONFIG.name,
+  description: SEO_CONFIG.description,
 };
 
 // Local Session interface removed to use next-auth's global extension

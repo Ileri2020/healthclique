@@ -1,12 +1,20 @@
 "use client"
-import info from "@/data/cont"
 import { motion } from "framer-motion"
 import contact from "@/data/cont"
 import Social from "@/components/utility/social"
 import ContactForm from "@/components/utility/contactForm"
 import { ChatInterface } from "@/components/myComponents/subs/ChatInterface"
+import { pharmacyAddress, pharmacyPhoneNumbers, supportEmail } from "@/data/env"
+import { FaEnvelope } from "react-icons/fa"
+import { CiLocationOn } from "react-icons/ci"
+import { MdOutlinePhone } from "react-icons/md"
 
 const Contact = () => {
+  const contactDetails = [
+    { icon: <FaEnvelope />, text: "Email", value: supportEmail },
+    { icon: <MdOutlinePhone />, text: "Phone", value: pharmacyPhoneNumbers[0].display },
+    { icon: <CiLocationOn />, text: "Address", value: pharmacyAddress },
+  ]
   return (
     <motion.section
       initial = {{ opacity: 0 }}
@@ -25,7 +33,7 @@ const Contact = () => {
             <div className="text-2xl font-semibold my-3 text-center md:text-start">Let's talk</div>
             <div className="my-5">{contact.description}</div>
             <div className="flex flex-col">
-              {contact.contact.map((contact, index)=>{
+              {contactDetails.map((contact, index)=>{
                 return (
                   <div className="flex flex-row m-2" key={index}>
                     <div className="p-2 text-3xl">{contact.icon}</div>

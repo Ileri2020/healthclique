@@ -2,7 +2,7 @@
 import React from "react";
 import { Facebook, Instagram, Linkedin, Twitter, Users } from "lucide-react";
 import Link from "next/link";
-import { SEO_CONFIG } from "../../../app/layout";
+import { SEO_CONFIG, instagramUrl, supportEmail } from "@/data/env";
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button";
 import { AffiliateDialog } from "./AffiliateDialog";
@@ -109,7 +109,7 @@ export function Footer({ className }: { className?: string }) {
                 variant="ghost"
                 asChild
               >
-                <Link href="https://www.instagram.com/healthclique_specialties?utm_source=qr" target="_blank">
+                <Link href={instagramUrl} target="_blank">
                   <Instagram className="h-5 w-5" />
                 </Link>
               </Button>
@@ -119,7 +119,7 @@ export function Footer({ className }: { className?: string }) {
                 variant="ghost"
                 asChild
               >
-                <Link href="mailto:healthcliquespecialties@gmail.com">
+                <Link href={`mailto:${supportEmail}`}>
                   <Facebook className="h-5 w-5" />
                 </Link>
               </Button>
