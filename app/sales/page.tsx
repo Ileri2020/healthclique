@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Tables, AutocompleteOption, TableColumn, TableRow } from "@/components/myComponents/tables"
 import { formatReceiptMoney, openSalesReceiptPrintWindow, type SalesReceipt, type SalesReceiptLine } from "@/lib/sales-receipts"
-import { GitMerge } from "lucide-react"
+import { GitMerge, Minus, Plus, ShoppingCart } from "lucide-react"
 import { toast } from "sonner"
 import { readLocalProductCatalog, readLocalStaffName, saveLocalProductCatalog, saveLocalSale, saveLocalStaffName } from "@/lib/local-sales"
 import { saveLocalCountCatalog } from "@/lib/local-counts"
@@ -146,16 +146,8 @@ const SalesPage = () => {
   const [quickCustomerName, setQuickCustomerName] = useState("")
   const [quickPaymentMethod, setQuickPaymentMethod] = useState("cash")
   const [quickCashPaid, setQuickCashPaid] = useState("")
-  const [quickDraft, setQuickDraft] = useState<TableRow[]>([{
-    sn: 1,
-    productName: "",
-    carton: false,
-    cartonQty: "",
-    pack: false,
-    packQty: "",
-    pcsQty: "",
-    salesPrice: "",
-  }])
+  const [quickQuantity, setQuickQuantity] = useState("1")
+  const [quickUnitPrice, setQuickUnitPrice] = useState("")
   const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -774,42 +766,50 @@ const SalesPage = () => {
       </Tabs>
       {salesMode === "quick" ? (
         <section className="space-y-4">
-          <div className="mx-auto max-w-xl">
-            <Label htmlFor="quick-sales-product">Select product</Label>
-            <input
-              id="quick-sales-product"
-              className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm"
-              value={quickSearch}
-              onChange={(event) => {
-                setQuickSearch(event.target.value)
-                if (quickSelectedProduct && event.target.value !== quickSelectedProduct) setQuickSelectedProduct("")
-              }}
-              placeholder={loadingProducts ? "Loading products..." : "Search product catalog"}
-            />
-            {quickSearch.trim() && !quickSelectedProduct ? (
-              <div className="mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
-                {productNames.filter((name) => name.toLowerCase().includes(quickSearch.trim().toLowerCase())).slice(0, 12).map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
-                    onMouseDown={(event) => {
-                      event.preventDefault()
-                      setQuickSelectedProduct(name)
-                      setQuickSearch(name)
-                      setQuickDraft([{ ...quickDraft[0], productName: name }])
-                    }}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          {!quickSelectedProduct ? (
+            <div className="relative mx-auto max-w-xl">
+              <Label htmlFor="quick-sales-product">Select product</Label>
+              <input
+                id="quick-sales-product"
+                className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm"
+                value={quickSearch}
+                onChange={(event) => setQuickSearch(event.target.value)}
+                placeholder={loadingProducts ? "Loading products..." : "Search product catalog"}
+              />
+              {quickSearch.trim() ? (
+                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                  {productNames.filter((name) => name.toLowerCase().includes(quickSearch.trim().toLowerCase())).slice(0, 12).map((name) => {
+                    const pricing = stockPricing[name.trim().toLowerCase()]
+                    const price = pricing?.pcsSalesPrice ?? pricing?.packSalesPrice ?? pricing?.cartonSalesPrice ?? 0
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm hover:bg-accent"
+                        onMouseDown={(event) => {
+                          event.preventDefault()
+                          setQuickSelectedProduct(name)
+                          setQuickSearch("")
+                          setQuickQuantity("1")
+                          setQuickUnitPrice(String(price || ""))
+                        }}
+                      >
+                        <span className="font-medium">{name}</span>
+                        <span className="text-xs text-muted-foreground">₦{Number(price || 0).toLocaleString()}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {quickSelectedProduct ? (
-            <div className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
-              <div className="flex items-center justify-between">
-                <div><p className="text-xs uppercase text-muted-foreground">Selected product</p><h2 className="text-lg font-bold">{quickSelectedProduct}</h2></div>
+            <section className="mx-auto max-w-3xl space-y-5 rounded-2xl border border-accent/30 bg-accent/10 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Selected product</p>
+                  <h2 className="text-xl font-bold">{quickSelectedProduct}</h2>
+                </div>
                 <div className="flex items-center gap-2">
                   <StockProductImageDialog
                     productName={quickSelectedProduct}
@@ -819,45 +819,78 @@ const SalesPage = () => {
                       [quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]: imageUrl,
                     }))}
                   />
-                  <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickDraft([{ ...quickDraft[0], productName: "" }]) }}>Clear</Button>
+                  <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickSearch(""); setQuickQuantity("1"); setQuickUnitPrice("") }}>Clear</Button>
                 </div>
               </div>
-              <Tables columns={salesColumns} rows={quickDraft} onRowsChange={setQuickDraft} defaultRowCount={1} showTotals minWidth="1050px" />
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="rounded-lg border bg-background p-3">
+                  <Label htmlFor="quick-sales-qty">Quantity</Label>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button type="button" variant="outline" size="icon" onClick={() => setQuickQuantity(String(Math.max(1, Number(quickQuantity || 1) - 1)))} disabled={Number(quickQuantity || 1) <= 1}><Minus className="h-4 w-4" /></Button>
+                    <input id="quick-sales-qty" type="number" min={1} className="h-9 min-w-0 flex-1 rounded border bg-background text-center" value={quickQuantity} onChange={(event) => setQuickQuantity(event.target.value)} />
+                    <Button type="button" variant="outline" size="icon" onClick={() => setQuickQuantity(String(Math.max(1, Number(quickQuantity || 1) + 1)))}><Plus className="h-4 w-4" /></Button>
+                  </div>
+                </div>
+                <div className="rounded-lg border bg-background p-3">
+                  <Label htmlFor="quick-sales-price">Unit sale price</Label>
+                  <input id="quick-sales-price" type="number" min={0} step="0.01" className="mt-2 h-9 w-full rounded border bg-background px-3" value={quickUnitPrice} onChange={(event) => setQuickUnitPrice(event.target.value)} />
+                </div>
+                <div className="rounded-lg border bg-background p-3">
+                  <p className="text-xs text-muted-foreground">Total price</p>
+                  <p className="mt-2 text-2xl font-bold">₦{(Number(quickQuantity || 0) * Number(quickUnitPrice || 0)).toLocaleString()}</p>
+                </div>
+              </div>
               <div className="flex justify-end">
                 <Button type="button" onClick={() => {
-                  const row = quickDraft[0]
-                  if (!row?.productName) return toast.error("Select a product")
-                  const hasQuantity = Number(row.cartonQty) > 0 || Number(row.packQty) > 0 || Number(row.pcsQty) > 0
-                  if (!hasQuantity) return toast.error("Enter a carton, pack, or piece quantity.")
-                  if (row.salesPrice === "" || row.salesPrice == null || Number(row.salesPrice) <= 0) return toast.error("Enter a sales price.")
+                  const quantity = Number(quickQuantity)
+                  const unitPrice = Number(quickUnitPrice)
+                  if (!Number.isFinite(quantity) || quantity < 1) return toast.error("Quantity must be at least 1.")
+                  if (!Number.isFinite(unitPrice) || unitPrice <= 0) return toast.error("Enter a valid unit sale price.")
                   setQuickRows((current) => {
-                    const existingIndex = current.findIndex((item) => String(item.productName).trim().toLowerCase() === String(row.productName).trim().toLowerCase())
-                    if (existingIndex < 0) return [...current, { ...row, sn: current.length + 1 }]
+                    const existingIndex = current.findIndex((item) => String(item.productName).trim().toLowerCase() === quickSelectedProduct.trim().toLowerCase())
+                    if (existingIndex < 0) return [...current, {
+                      sn: current.length + 1,
+                      productName: quickSelectedProduct,
+                      pcsQty: quantity,
+                      salesPrice: unitPrice,
+                      total: quantity * unitPrice,
+                      carton: false,
+                      pack: false,
+                    }]
                     return current.map((item, index) => index === existingIndex
-                      ? { ...item, cartonQty: Number(item.cartonQty || 0) + Number(row.cartonQty || 0), packQty: Number(item.packQty || 0) + Number(row.packQty || 0), pcsQty: Number(item.pcsQty || 0) + Number(row.pcsQty || 0), salesPrice: row.salesPrice }
+                      ? { ...item, pcsQty: Number(item.pcsQty || 0) + quantity, salesPrice: unitPrice, total: (Number(item.pcsQty || 0) + quantity) * unitPrice }
                       : item)
                   })
                   setQuickSelectedProduct("")
                   setQuickSearch("")
-                  setQuickDraft([{
-                    sn: 1,
-                    productName: "",
-                    carton: false,
-                    cartonQty: "",
-                    pack: false,
-                    packQty: "",
-                    pcsQty: "",
-                    salesPrice: "",
-                  }])
+                  setQuickQuantity("1")
+                  setQuickUnitPrice("")
                   toast.success("Product added to quick sales")
-                }}>Add to sales list</Button>
+                }}>
+                  <ShoppingCart className="mr-2 h-4 w-4" />Add to sales list
+                </Button>
               </div>
-            </div>
+            </section>
           ) : null}
           {quickRows.length > 0 ? (
             <section className="space-y-3 rounded-lg border p-4">
               <h2 className="font-semibold">Quick sales list</h2>
-              <Tables columns={salesColumns} rows={quickRows} onRowsChange={setQuickRows} showTotals minWidth="1050px" />
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b text-muted-foreground"><th className="p-2 text-left">Product</th><th className="p-2 text-right">Quantity</th><th className="p-2 text-right">Unit price</th><th className="p-2 text-right">Total</th><th /></tr></thead>
+                  <tbody>
+                    {quickRows.map((row, index) => (
+                      <tr key={`${row.productName}-${index}`} className="border-b">
+                        <td className="p-2">{row.productName}</td>
+                        <td className="p-2 text-right">{Number(row.pcsQty) || 0}</td>
+                        <td className="p-2 text-right">₦{Number(row.salesPrice || 0).toLocaleString()}</td>
+                        <td className="p-2 text-right font-semibold">₦{Number(row.total || 0).toLocaleString()}</td>
+                        <td className="p-2 text-right"><Button type="button" variant="ghost" size="sm" onClick={() => setQuickRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}>Remove</Button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="grid gap-3 md:grid-cols-3">
                 <div>
                   <Label htmlFor="quick-sales-customer">Customer name</Label>

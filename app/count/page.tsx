@@ -768,7 +768,8 @@ export default function StockCountPage() {
       if (next.length > 1) {
         const target = next[next.length - 1]
         setQuickSelectedProductName(target)
-        setSearchTerm(target)
+        setSearchTerm("")
+        setSearchDropdownOpen(false)
         const cumulative = next.reduce((sum, selectedName) => {
           const product = products.find((item) => countProductKey(item.productName) === countProductKey(selectedName))
           return sum + (product?.availablePieces ?? 0)
@@ -1051,10 +1052,10 @@ export default function StockCountPage() {
                       <button type="button" className="flex-1 rounded px-1 py-1 text-left text-sm"
                         onMouseDown={(event) => {
                           event.preventDefault()
-                          setSearchTerm(item.productName)
                           setQuickSelectedProductName(item.productName)
                           setQuickMergeSelectedNames([])
                           setQuickCountPcs("")
+                          setSearchTerm("")
                           setSearchDropdownOpen(false)
                         }}>
                         <span className="font-semibold">₦{Number(item.pcsSalesPrice || 0).toLocaleString()}</span>
