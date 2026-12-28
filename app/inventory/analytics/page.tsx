@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useSession } from "next-auth/react"
 import { endOfMonth, format, startOfMonth } from "date-fns"
 import { CalendarDays, GitMerge, Loader2, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -151,6 +152,7 @@ function EmptyChart({ label }: { label: string }) {
 }
 
 export default function InventoryAnalyticsPage() {
+  const { data: session } = useSession()
   const [from, setFrom] = useState(() => toDateInput(startOfMonth(new Date())))
   const [to, setTo] = useState(() => toDateInput(new Date()))
   const [filterOpen, setFilterOpen] = useState(false)
@@ -179,6 +181,37 @@ export default function InventoryAnalyticsPage() {
   const [merging, setMerging] = useState(false)
   const [allProducts, setAllProducts] = useState<Array<{ name: string; price?: number }>>([])
   const [selectedMergeProducts, setSelectedMergeProducts] = useState<string[]>([])
+  const [pendingMerges, setPendingMerges] = useState<Array<{ id: string; sourceNames: string[]; targetName: string; status: string; requestedByName?: string; createdAt: string }>>([])
+  const [approvingMergeId, setApprovingMergeId] = useState<string | null>(null)
+
+  const loadPendingMerges = useCallback(async () => {
+    try {
+      const response = await fetch("/api/inventory/products/merge/pending", { cache: "no-store" })
+      if (!response.ok) return
+      const result = await response.json()
+      setPendingMerges(Array.isArray(result) ? result : [])
+    } catch {
+      setPendingMerges([])
+    }
+  }, [])
+
+  useEffect(() => { void loadPendingMerges() }, [loadPendingMerges])
+
+  const approvePendingMerge = async (id: string) => {
+    setApprovingMergeId(id)
+    try {
+      const response = await fetch(`/api/inventory/products/merge/${id}/approve`, { method: "POST" })
+      const result = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(result?.error || "Unable to approve merge")
+      toast.success("Product merge approved")
+      await loadPendingMerges()
+      fetchAnalytics()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to approve merge")
+    } finally {
+      setApprovingMergeId(null)
+    }
+  }
 
   const fetchAnalytics = useCallback(async (signal?: AbortSignal) => {
     if (!from || !to || from > to) return
@@ -371,11 +404,16 @@ export default function InventoryAnalyticsPage() {
         const err = await response.json().catch(() => null)
         throw new Error(err?.error || "Unable to merge products")
       }
-      toast.success(`Merged ${sourcesToMerge.length} product(s) into '${preservedTarget}'`)
+      const result = await response.json().catch(() => null)
+      toast.success(result?.pendingApproval
+        ? `Submitted ${sourcesToMerge.length} product(s) for merge approval`
+        : `Merged ${sourcesToMerge.length} product(s) into '${preservedTarget}'`)
       setMergeDialogOpen(false)
       setMergeSource(null)
       setSelectedMergeProducts([])
       setMergeTarget("")
+      await loadPendingMerges()
+      fetchAnalytics()
       fetchAnalytics()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Unable to merge products")
@@ -1050,6 +1088,45 @@ export default function InventoryAnalyticsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <section className="rounded-xl border bg-card p-4 sm:p-6">
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold">Pending product merges</h2>
+          <p className="text-sm text-muted-foreground">Staff merge requests remain pending until an administrator approves them.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Sources</TableHead>
+                <TableHead>Target</TableHead>
+                <TableHead>Requested by</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pendingMerges.length === 0 ? (
+                <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">No merge requests.</TableCell></TableRow>
+              ) : pendingMerges.map((merge) => (
+                <TableRow key={merge.id}>
+                  <TableCell>{merge.sourceNames.join(", ")}</TableCell>
+                  <TableCell>{merge.targetName}</TableCell>
+                  <TableCell>{merge.requestedByName || "-"}</TableCell>
+                  <TableCell>{merge.status}</TableCell>
+                  <TableCell className="text-right">
+                    {session?.user?.role?.trim().toLowerCase() === "admin" && merge.status === "pending" ? (
+                      <Button type="button" size="sm" disabled={approvingMergeId === merge.id} onClick={() => void approvePendingMerge(merge.id)}>
+                        {approvingMergeId === merge.id ? <Loader2 className="h-4 w-4 animate-spin" /> : "Approve"}
+                      </Button>
+                    ) : "-"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </section>
 
       <p className="text-xs text-muted-foreground">
         Stock reflects recorded purchases minus recorded sales; products with negative stock may indicate missing intake history.

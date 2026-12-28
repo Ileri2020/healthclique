@@ -223,6 +223,7 @@ export default function StockCountPage() {
   const [editingSavedCount, setEditingSavedCount] = useState(false)
   const [countMode, setCountMode] = useState<"quick" | "multi">("quick")
   const [quickSelectedProductName, setQuickSelectedProductName] = useState<string | null>(null)
+  const [quickMergeSelectedNames, setQuickMergeSelectedNames] = useState<string[]>([])
   const [quickCountPcs, setQuickCountPcs] = useState("")
   const [quickCountExpiry, setQuickCountExpiry] = useState("")
   const [quickCountLines, setQuickCountLines] = useState<Array<{ productName: string; countedPcs: number; expiry: string }>>([])
@@ -638,7 +639,10 @@ export default function StockCountPage() {
         const error = await response.json().catch(() => null)
         throw new Error(error?.error || "Unable to merge products")
       }
-      toast.success(`Merged ${sourcesToMerge.length} product(s) into '${preservedTarget}'`)
+      const result = await response.json().catch(() => null)
+      toast.success(result?.pendingApproval
+        ? `Submitted ${sourcesToMerge.length} product(s) for merge approval`
+        : `Merged ${sourcesToMerge.length} product(s) into '${preservedTarget}'`)
       setMergeDialogOpen(false)
       setMergeSource(null)
       setSelectedMergeProducts([])
@@ -742,8 +746,59 @@ export default function StockCountPage() {
   const searchSuggestions = useMemo(() => {
     const query = normalizeProductSearch(searchTerm)
     if (query.length < 3) return []
-    return products.filter((p) => normalizeProductSearch(p.productName).includes(query)).slice(0, 10)
+    return products
+      .filter((p) => normalizeProductSearch(p.productName).includes(query))
+      .sort((left, right) => (right.pcsSalesPrice ?? 0) - (left.pcsSalesPrice ?? 0) || left.productName.localeCompare(right.productName))
+      .slice(0, 10)
   }, [searchTerm, products])
+
+  const quickMergeTargetName = quickMergeSelectedNames.length > 1
+    ? quickMergeSelectedNames[quickMergeSelectedNames.length - 1]
+    : null
+  const quickMergeSourceNames = quickMergeTargetName
+    ? quickMergeSelectedNames.filter((name) => countProductKey(name) !== countProductKey(quickMergeTargetName))
+    : []
+
+  const toggleQuickMergeProduct = (name: string) => {
+    setQuickMergeSelectedNames((current) => {
+      const exists = current.some((item) => countProductKey(item) === countProductKey(name))
+      const next = exists
+        ? current.filter((item) => countProductKey(item) !== countProductKey(name))
+        : [...current, name]
+      if (next.length > 1) {
+        const target = next[next.length - 1]
+        setQuickSelectedProductName(target)
+        setSearchTerm(target)
+        const cumulative = next.reduce((sum, selectedName) => {
+          const product = products.find((item) => countProductKey(item.productName) === countProductKey(selectedName))
+          return sum + (product?.availablePieces ?? 0)
+        }, 0)
+        setQuickCountPcs(String(cumulative))
+      } else {
+        setQuickSelectedProductName(null)
+        setQuickCountPcs("")
+      }
+      return next
+    })
+  }
+
+  const submitPendingQuickMerge = async () => {
+    if (!quickMergeTargetName || quickMergeSourceNames.length === 0) return
+    const response = await fetch("/api/inventory/products/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceProductNames: quickMergeSourceNames,
+        targetProductName: quickMergeTargetName,
+      }),
+    })
+    const result = await response.json().catch(() => null)
+    if (!response.ok) {
+      toast.error(result?.error || "Unable to submit merge")
+      return
+    }
+    toast.success(result?.pendingApproval ? "Merge submitted for admin approval" : "Products merged")
+  }
 
   const mergeTargetSuggestions = useMemo(() => {
     const query = normalizeProductSearch(mergeTarget)
@@ -986,23 +1041,43 @@ export default function StockCountPage() {
               {searchDropdownOpen && searchSuggestions.length > 0 ? (
                 <div className="max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
                   {searchSuggestions.map((item) => (
-                    <button key={item.productName} type="button" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
-                      onMouseDown={(event) => {
-                        event.preventDefault()
-                        setSearchTerm(item.productName)
-                        setQuickSelectedProductName(item.productName)
-                        setSearchDropdownOpen(false)
-                      }}>
-                      {item.productName}
-                    </button>
+                    <div key={item.productName} className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-accent">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.productName} for merge`}
+                        checked={quickMergeSelectedNames.some((name) => countProductKey(name) === countProductKey(item.productName))}
+                        onChange={() => toggleQuickMergeProduct(item.productName)}
+                      />
+                      <button type="button" className="flex-1 rounded px-1 py-1 text-left text-sm"
+                        onMouseDown={(event) => {
+                          event.preventDefault()
+                          setSearchTerm(item.productName)
+                          setQuickSelectedProductName(item.productName)
+                          setQuickMergeSelectedNames([])
+                          setQuickCountPcs("")
+                          setSearchDropdownOpen(false)
+                        }}>
+                        <span className="font-semibold">₦{Number(item.pcsSalesPrice || 0).toLocaleString()}</span>
+                        <span className="ml-2">{item.productName}</span>
+                      </button>
+                    </div>
                   ))}
                 </div>
               ) : null}
               {quickSelectedProductName ? (
                 <section className="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
                   <div className="flex items-center justify-between">
-                    <div><p className="text-xs uppercase text-muted-foreground">Selected product</p><h2 className="text-lg font-bold">{quickSelectedProductName}</h2></div>
-                    <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
+                    <div>
+                      <p className="text-xs uppercase text-muted-foreground">{quickMergeSelectedNames.length > 1 ? "Merge selected products" : "Selected product"}</p>
+                      <h2 className="text-lg font-bold">{quickSelectedProductName}</h2>
+                      {quickMergeSelectedNames.length > 1 ? <p className="text-xs text-muted-foreground">Merge {quickMergeSourceNames.join(", ")} into {quickMergeTargetName}</p> : null}
+                    </div>
+                    <div className="flex gap-2">
+                      {quickMergeSelectedNames.length > 1 ? (
+                        <Button type="button" onClick={() => void submitPendingQuickMerge()}>Submit merge for approval</Button>
+                      ) : null}
+                      <Button type="button" variant="outline" onClick={() => { setQuickSelectedProductName(null); setQuickMergeSelectedNames([]); setSearchTerm(""); setQuickCountPcs(""); setQuickCountExpiry("") }}>Clear</Button>
+                    </div>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>

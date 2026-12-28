@@ -635,6 +635,22 @@ model HeavilyDiscountedProduct {
   updatedAt DateTime @updatedAt
 }
 
+model PendingProductMerge {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  sourceNames   String[]
+  targetName    String
+  status        String   @default("pending")
+  requestedById String?
+  requestedByName String?
+  approvedById  String?
+  approvedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
 model Comment {
   id         String   @id @default(auto()) @map("_id") @db.ObjectId
   contentId  String   @db.ObjectId
