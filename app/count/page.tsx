@@ -919,7 +919,6 @@ export default function StockCountPage() {
   }, [currentPage, totalPages])
   useEffect(() => { setCurrentPage(1) }, [searchTerm, selectedShelfFilter, sortBy])
 
-  const countProductKey = (name: string) => name.replace(/\s+/g, " ").trim().toLowerCase()
   const stockSearchSuggestions = useMemo(() => {
     const query = countProductKey(stockSearchTerm)
     if (query.length < 2) return []
