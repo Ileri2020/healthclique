@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Tables, AutocompleteOption, TableColumn, TableRow } from "@/components/myComponents/tables"
 import { formatReceiptMoney, openSalesReceiptPrintWindow, type SalesReceipt, type SalesReceiptLine } from "@/lib/sales-receipts"
-import { GitMerge, Minus, Plus, ShoppingCart } from "lucide-react"
+import { GitMerge, Minus, Pencil, Plus, ShoppingCart } from "lucide-react"
 import { toast } from "sonner"
 import { readLocalProductCatalog, readLocalStaffName, saveLocalProductCatalog, saveLocalSale, saveLocalStaffName } from "@/lib/local-sales"
 import { saveLocalCountCatalog } from "@/lib/local-counts"
@@ -141,6 +141,7 @@ const SalesPage = () => {
   const [focusRowIndex, setFocusRowIndex] = useState<number | undefined>(undefined)
   const [salesMode, setSalesMode] = useState<"quick" | "multi">("quick")
   const [quickSearch, setQuickSearch] = useState("")
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false)
   const [quickSelectedProduct, setQuickSelectedProduct] = useState("")
   const [quickEditingProduct, setQuickEditingProduct] = useState<string | null>(null)
   const [quickRows, setQuickRows] = useState<TableRow[]>([])
@@ -149,12 +150,34 @@ const SalesPage = () => {
   const [quickCashPaid, setQuickCashPaid] = useState("")
   const [quickQuantity, setQuickQuantity] = useState("1")
   const [quickUnitPrice, setQuickUnitPrice] = useState("")
+  const [quickCartonEnabled, setQuickCartonEnabled] = useState(false)
+  const [quickPackEnabled, setQuickPackEnabled] = useState(false)
+  const [quickCartonQty, setQuickCartonQty] = useState("")
+  const [quickPackQty, setQuickPackQty] = useState("")
+  const [quickCartonPrice, setQuickCartonPrice] = useState("")
+  const [quickPackPrice, setQuickPackPrice] = useState("")
+  const [quickUnitDialog, setQuickUnitDialog] = useState<"carton" | "pack" | null>(null)
   const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
   const router = useRouter()
   const searchParams = useSearchParams()
   const editId = searchParams.get("edit")
 
   const productNames = useMemo(() => cachedProducts, [cachedProducts])
+  const quickProductSuggestions = useMemo(() => {
+    const query = quickSearch.trim().toLowerCase()
+    return productNames.filter((name) => !query || name.toLowerCase().includes(query)).slice(0, 12)
+  }, [productNames, quickSearch])
+  const selectedQuickStockPricing = quickSelectedProduct
+    ? stockPricing[quickSelectedProduct.trim().toLowerCase()]
+    : undefined
+  const quickTotalPieces = (quickCartonEnabled
+    ? Number(quickCartonQty || 0) * (Number(selectedQuickStockPricing?.packsPerCarton) || 1) * (Number(selectedQuickStockPricing?.pcsCount) || 1)
+    : 0)
+    + (quickPackEnabled ? Number(quickPackQty || 0) * (Number(selectedQuickStockPricing?.pcsCount) || 1) : 0)
+    + Number(quickQuantity || 0)
+  const quickTotalPrice = (quickCartonEnabled ? Number(quickCartonQty || 0) * Number(quickCartonPrice || 0) : 0)
+    + (quickPackEnabled ? Number(quickPackQty || 0) * Number(quickPackPrice || 0) : 0)
+    + Number(quickQuantity || 0) * Number(quickUnitPrice || 0)
   const productOptions = useMemo<AutocompleteOption[]>(() => productNames.map((productName) => {
     const pricing = stockPricing[productName.trim().toLowerCase()]
     const retailPrice = pricing?.pcsSalesPrice ?? pricing?.packSalesPrice ?? pricing?.cartonSalesPrice
@@ -241,19 +264,31 @@ const SalesPage = () => {
   const loadInventoryProducts = useCallback(async () => {
     setLoadingProducts(true)
     try {
-      const response = await fetch("/api/inventory/products")
+      const response = await fetch("/api/inventory/sales/catalog", { cache: "no-store" })
       if (!response.ok) throw new Error("Product request failed")
-      const data = await response.json()
-      const names = Array.isArray(data) ? data.filter((item): item is string => typeof item === "string") : []
+      const catalog = await response.json()
+      const names = Array.isArray(catalog?.productNames)
+        ? catalog.productNames.filter((name: unknown): name is string => typeof name === "string" && Boolean(name.trim()))
+          .map((name: string) => name.trim())
+        : []
       if (names.length) {
         setCachedProducts(names)
-        saveLocalProductCatalog({ productNames: names })
+        const pricing = catalog.stockPricing && typeof catalog.stockPricing === "object" ? catalog.stockPricing : {}
+        setStockPricing(pricing)
+        saveLocalProductCatalog({
+          productNames: names,
+          stockPricing: pricing,
+          stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [],
+        })
       } else {
         setCachedProducts(readLocalProductCatalog()?.productNames ?? [])
       }
     } catch (error) {
       console.error(error)
-      setCachedProducts(readLocalProductCatalog()?.productNames ?? [])
+      const cachedNames = readLocalProductCatalog()?.productNames ?? []
+      setCachedProducts(cachedNames)
+      if (cachedNames.length) toast.info("Online product search is unavailable. Showing cached sales products.")
+      else toast.error("Unable to load sales products. Check the connection and try again.")
     } finally {
       setLoadingProducts(false)
     }
@@ -368,6 +403,15 @@ const SalesPage = () => {
     void loadStockPricing()
     void loadCustomerNames()
   }, [loadInventoryProducts, loadStockPricing, loadCustomerNames, localDev, operationMode, modeReady])
+
+  useEffect(() => {
+    if (!quickSelectedProduct) return
+    const pricing = stockPricing[quickSelectedProduct.trim().toLowerCase()]
+    if (!pricing) return
+    setQuickCartonPrice((current) => current || String(pricing.cartonSalesPrice ?? ""))
+    setQuickPackPrice((current) => current || String(pricing.packSalesPrice ?? ""))
+    setQuickUnitPrice((current) => current || String(pricing.pcsSalesPrice ?? ""))
+  }, [quickSelectedProduct, stockPricing])
 
   const hasThreeCustomerLetters = (query: string) => (query.match(/[a-z]/gi)?.length ?? 0) >= 3
 
@@ -761,15 +805,38 @@ const SalesPage = () => {
       return
     }
 
-    const quantity = Number(quickQuantity)
-    const unitPrice = Number(quickUnitPrice)
-    if (!Number.isFinite(quantity) || quantity < 1) {
-      toast.error("Quantity must be at least 1.")
+    const cartonQty = quickCartonEnabled ? Number(quickCartonQty || 0) : 0
+    const packQty = quickPackEnabled ? Number(quickPackQty || 0) : 0
+    const looseQty = Number(quickQuantity || 0)
+    if (![cartonQty, packQty, looseQty].every((quantity) => Number.isFinite(quantity) && quantity >= 0) || quickTotalPieces < 1) {
+      toast.error("Enter a valid quantity before adding this product.")
       return
     }
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-      toast.error("Enter a valid unit sale price.")
+    const cartonPrice = Number(quickCartonPrice || 0)
+    const packPrice = Number(quickPackPrice || 0)
+    const piecePrice = Number(quickUnitPrice || 0)
+    if ((cartonQty > 0 && cartonPrice <= 0) || (packQty > 0 && packPrice <= 0) || (looseQty > 0 && piecePrice <= 0)) {
+      toast.error("Enter a valid sale price for each selected unit.")
       return
+    }
+
+    const total = quickTotalPrice
+    const line = {
+      sn: 0,
+      productName: quickSelectedProduct,
+      carton: cartonQty > 0,
+      cartonQty,
+      packsPerCarton: Number(selectedQuickStockPricing?.packsPerCarton) || 1,
+      pack: packQty > 0,
+      packQty,
+      pcsCount: Number(selectedQuickStockPricing?.pcsCount) || 1,
+      pcsQty: looseQty,
+      totalPcs: quickTotalPieces,
+      cartonSalesPrice: cartonPrice,
+      packSalesPrice: packPrice,
+      pcsSalesPrice: piecePrice,
+      salesPrice: Number((total / quickTotalPieces).toFixed(2)),
+      total,
     }
 
     setQuickRows((current) => {
@@ -777,36 +844,41 @@ const SalesPage = () => {
         ? current.findIndex((item) => String(item.productName).trim().toLowerCase() === quickEditingProduct.trim().toLowerCase())
         : -1
       if (editingIndex >= 0) {
-        return current.map((item, index) => index === editingIndex
-          ? { ...item, pcsQty: quantity, salesPrice: unitPrice, total: quantity * unitPrice }
-          : item)
+        return current.map((item, index) => index === editingIndex ? { ...line, sn: item.sn ?? index + 1 } : item)
       }
 
       const existingIndex = current.findIndex((item) => String(item.productName).trim().toLowerCase() === quickSelectedProduct.trim().toLowerCase())
-      if (existingIndex < 0) {
-        return [...current, {
-          sn: current.length + 1,
-          productName: quickSelectedProduct,
-          pcsQty: quantity,
-          salesPrice: unitPrice,
-          total: quantity * unitPrice,
-          carton: false,
-          pack: false,
-        }]
-      }
+      if (existingIndex < 0) return [...current, { ...line, sn: current.length + 1 }]
 
       return current.map((item, index) => {
         if (index !== existingIndex) return item
-        const nextQuantity = Number(item.pcsQty || 0) + quantity
-        return { ...item, pcsQty: nextQuantity, salesPrice: unitPrice, total: nextQuantity * unitPrice }
+        const nextTotalPcs = Number(item.totalPcs ?? item.pcsQty ?? 0) + quickTotalPieces
+        const nextTotal = Number(item.total || 0) + total
+        return {
+          ...item,
+          carton: Boolean(item.carton) || line.carton,
+          cartonQty: Number(item.cartonQty || 0) + cartonQty,
+          pack: Boolean(item.pack) || line.pack,
+          packQty: Number(item.packQty || 0) + packQty,
+          pcsQty: Number(item.pcsQty || 0) + looseQty,
+          totalPcs: nextTotalPcs,
+          salesPrice: Number((nextTotal / nextTotalPcs).toFixed(2)),
+          total: nextTotal,
+        }
       })
     })
 
     setQuickEditingProduct(null)
     setQuickSelectedProduct("")
     setQuickSearch("")
+    setQuickSearchOpen(false)
     setQuickQuantity("1")
     setQuickUnitPrice("")
+    setQuickCartonEnabled(false)
+    setQuickPackEnabled(false)
+    setQuickCartonQty("")
+    setQuickPackQty("")
+    setQuickUnitDialog(null)
     toast.success(`${quickSelectedProduct} added to quick sales`)
   }
 
@@ -827,27 +899,47 @@ const SalesPage = () => {
               <div className="relative">
                 <input
                   id="quick-sales-product"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={quickSearchOpen}
+                  aria-controls="quick-sales-product-options"
                   className="mt-1 w-full rounded border bg-background px-3 py-2 text-sm"
                   value={quickSearch}
-                  onChange={(event) => setQuickSearch(event.target.value)}
+                  onChange={(event) => {
+                    setQuickSearch(event.target.value)
+                    setQuickSearchOpen(true)
+                  }}
+                  onClick={() => setQuickSearchOpen(true)}
                   placeholder={loadingProducts ? "Loading products..." : "Search product catalog"}
                 />
-                {quickSearch.trim() ? (
-                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
-                    {productNames.filter((name) => name.toLowerCase().includes(quickSearch.trim().toLowerCase())).slice(0, 12).map((name) => {
+                {quickSearchOpen ? (
+                  <div id="quick-sales-product-options" role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                    {loadingProducts ? <p className="px-3 py-2 text-sm text-muted-foreground">Loading products...</p> : null}
+                    {!loadingProducts && quickProductSuggestions.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">No matching products found.</p> : null}
+                    {!loadingProducts && quickProductSuggestions.map((name) => {
                       const pricing = stockPricing[name.trim().toLowerCase()]
-                      const price = pricing?.pcsSalesPrice ?? pricing?.packSalesPrice ?? pricing?.cartonSalesPrice ?? 0
+                      const price = pricing?.pcsSalesPrice ?? 0
                       return (
                         <button
                           key={name}
                           type="button"
+                          role="option"
+                          aria-selected={false}
                           className="flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm hover:bg-accent"
-                          onClick={() => {
+                          onMouseDown={(event) => {
+                            event.preventDefault()
                             setQuickSelectedProduct(name)
                             setQuickEditingProduct(null)
                             setQuickSearch("")
+                            setQuickSearchOpen(false)
                             setQuickQuantity("1")
                             setQuickUnitPrice(String(price || ""))
+                            setQuickCartonEnabled(false)
+                            setQuickPackEnabled(false)
+                            setQuickCartonQty("")
+                            setQuickPackQty("")
+                            setQuickCartonPrice(String(pricing?.cartonSalesPrice ?? ""))
+                            setQuickPackPrice(String(pricing?.packSalesPrice ?? ""))
                           }}
                         >
                           <span className="font-medium">{name}</span>
@@ -876,27 +968,118 @@ const SalesPage = () => {
                       [quickSelectedProduct.replace(/\s+/g, " ").trim().toLowerCase()]: imageUrl,
                     }))}
                   />
-                  <Button type="button" variant="outline" onClick={() => { setQuickSelectedProduct(""); setQuickEditingProduct(null); setQuickSearch(""); setQuickQuantity("1"); setQuickUnitPrice("") }}>Clear</Button>
+                  <Button type="button" variant="outline" onClick={() => {
+                    setQuickSelectedProduct("")
+                    setQuickEditingProduct(null)
+                    setQuickSearch("")
+                    setQuickSearchOpen(false)
+                    setQuickQuantity("1")
+                    setQuickUnitPrice("")
+                    setQuickCartonEnabled(false)
+                    setQuickPackEnabled(false)
+                    setQuickCartonQty("")
+                    setQuickPackQty("")
+                    setQuickUnitDialog(null)
+                  }}>Clear</Button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1">
+                  <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                    <input type="checkbox" checked={quickCartonEnabled} onChange={(event) => {
+                      const checked = event.target.checked
+                      setQuickCartonEnabled(checked)
+                      if (checked) {
+                        setQuickQuantity("0")
+                        setQuickCartonQty((current) => current || "1")
+                        setQuickUnitDialog("carton")
+                      } else {
+                        setQuickCartonQty("")
+                      }
+                    }} />
+                    Carton
+                  </label>
+                  {quickCartonEnabled ? (
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit carton quantity" onClick={() => setQuickUnitDialog("carton")}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="inline-flex items-center gap-1">
+                  <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                    <input type="checkbox" checked={quickPackEnabled} onChange={(event) => {
+                      const checked = event.target.checked
+                      setQuickPackEnabled(checked)
+                      if (checked) {
+                        setQuickQuantity("0")
+                        setQuickPackQty((current) => current || "1")
+                        setQuickUnitDialog("pack")
+                      } else {
+                        setQuickPackQty("")
+                      }
+                    }} />
+                    Pack
+                  </label>
+                  {quickPackEnabled ? (
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit pack quantity" onClick={() => setQuickUnitDialog("pack")}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="rounded-lg border bg-background p-3">
-                  <Label htmlFor="quick-sales-qty">Quantity</Label>
+                  <Label htmlFor="quick-sales-qty">{quickCartonEnabled || quickPackEnabled ? "Loose pieces" : "Quantity"}</Label>
                   <div className="mt-2 flex items-center gap-2">
-                    <Button type="button" variant="outline" size="icon" onClick={() => setQuickQuantity(String(Math.max(1, Number(quickQuantity || 1) - 1)))} disabled={Number(quickQuantity || 1) <= 1}><Minus className="h-4 w-4" /></Button>
-                    <input id="quick-sales-qty" type="number" min={1} className="h-9 min-w-0 flex-1 rounded border bg-background text-center" value={quickQuantity} onChange={(event) => setQuickQuantity(event.target.value)} />
+                    <Button type="button" variant="outline" size="icon" onClick={() => setQuickQuantity(String(Math.max(0, Number(quickQuantity || 0) - 1)))} disabled={Number(quickQuantity || 0) <= 0}><Minus className="h-4 w-4" /></Button>
+                    <input id="quick-sales-qty" type="number" min={0} className="h-9 min-w-0 flex-1 rounded border bg-background text-center" value={quickQuantity} onChange={(event) => setQuickQuantity(event.target.value)} />
                     <Button type="button" variant="outline" size="icon" onClick={() => setQuickQuantity(String(Math.max(1, Number(quickQuantity || 1) + 1)))}><Plus className="h-4 w-4" /></Button>
                   </div>
                 </div>
                 <div className="rounded-lg border bg-background p-3">
-                  <Label htmlFor="quick-sales-price">Unit sale price</Label>
+                  <Label htmlFor="quick-sales-price">Piece sale price</Label>
                   <input id="quick-sales-price" type="number" min={0} step="0.01" className="mt-2 h-9 w-full rounded border bg-background px-3" value={quickUnitPrice} onChange={(event) => setQuickUnitPrice(event.target.value)} />
                 </div>
                 <div className="rounded-lg border bg-background p-3">
                   <p className="text-xs text-muted-foreground">Total price</p>
-                  <p className="mt-2 text-2xl font-bold">₦{(Number(quickQuantity || 0) * Number(quickUnitPrice || 0)).toLocaleString()}</p>
+                  <p className="mt-2 text-2xl font-bold">₦{quickTotalPrice.toLocaleString()}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{quickTotalPieces.toLocaleString()} total pieces</p>
                 </div>
+                {quickCartonEnabled ? (
+                  <div className="rounded-lg border bg-background p-3">
+                    <Label htmlFor="quick-sales-carton-price">Carton sale price</Label>
+                    <input id="quick-sales-carton-price" type="number" min={0} step="0.01" className="mt-2 h-9 w-full rounded border bg-background px-3" value={quickCartonPrice} onChange={(event) => setQuickCartonPrice(event.target.value)} />
+                  </div>
+                ) : null}
+                {quickPackEnabled ? (
+                  <div className="rounded-lg border bg-background p-3">
+                    <Label htmlFor="quick-sales-pack-price">Pack sale price</Label>
+                    <input id="quick-sales-pack-price" type="number" min={0} step="0.01" className="mt-2 h-9 w-full rounded border bg-background px-3" value={quickPackPrice} onChange={(event) => setQuickPackPrice(event.target.value)} />
+                  </div>
+                ) : null}
               </div>
+              <Dialog open={quickUnitDialog !== null} onOpenChange={(open) => !open && setQuickUnitDialog(null)}>
+                <DialogContent className="max-w-sm">
+                  <DialogHeader>
+                    <DialogTitle>{quickUnitDialog === "carton" ? "Set carton quantity" : "Set pack quantity"}</DialogTitle>
+                    <DialogDescription>Enter the quantity to add to this sale.</DialogDescription>
+                  </DialogHeader>
+                  <div className="py-2">
+                    <Label htmlFor="quick-sales-package-qty">{quickUnitDialog === "carton" ? "Carton quantity" : "Pack quantity"}</Label>
+                    <input
+                      id="quick-sales-package-qty"
+                      type="number"
+                      min="0"
+                      className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm"
+                      value={quickUnitDialog === "carton" ? quickCartonQty : quickPackQty}
+                      onChange={(event) => quickUnitDialog === "carton" ? setQuickCartonQty(event.target.value) : setQuickPackQty(event.target.value)}
+                    />
+                  </div>
+                  <DialogFooter>
+                    <Button type="button" onClick={() => setQuickUnitDialog(null)}>Done</Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
               <div className="flex justify-end">
                 <Button type="button" onClick={handleAddQuickSalesLine}>
                   <ShoppingCart className="mr-2 h-4 w-4" />{quickEditingProduct ? "Update sales line" : "Add to sales list"}
@@ -909,7 +1092,7 @@ const SalesPage = () => {
               <h2 className="font-semibold">Quick sales list</h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="border-b text-muted-foreground"><th className="p-2 text-left">Product</th><th className="p-2 text-right">Quantity</th><th className="p-2 text-right">Unit price</th><th className="p-2 text-right">Total</th><th /></tr></thead>
+                  <thead><tr className="border-b text-muted-foreground"><th className="p-2 text-left">Product</th><th className="p-2 text-right">Sale units</th><th className="p-2 text-right">Avg / piece</th><th className="p-2 text-right">Total</th><th /></tr></thead>
                   <tbody>
                     {quickRows.map((row, index) => (
                       <tr
@@ -919,12 +1102,22 @@ const SalesPage = () => {
                           setQuickSelectedProduct(String(row.productName || ""))
                           setQuickEditingProduct(String(row.productName || ""))
                           setQuickSearch("")
-                          setQuickQuantity(String(Number(row.pcsQty) || 1))
-                          setQuickUnitPrice(String(Number(row.salesPrice) || 0))
+                          setQuickQuantity(String(Number(row.pcsQty) || 0))
+                          setQuickUnitPrice(String(Number(row.pcsSalesPrice ?? row.salesPrice) || 0))
+                          setQuickCartonEnabled(Boolean(row.carton))
+                          setQuickPackEnabled(Boolean(row.pack))
+                          setQuickCartonQty(String(Number(row.cartonQty) || ""))
+                          setQuickPackQty(String(Number(row.packQty) || ""))
+                          setQuickCartonPrice(String(Number(row.cartonSalesPrice ?? stockPricing[String(row.productName || "").trim().toLowerCase()]?.cartonSalesPrice) || ""))
+                          setQuickPackPrice(String(Number(row.packSalesPrice ?? stockPricing[String(row.productName || "").trim().toLowerCase()]?.packSalesPrice) || ""))
                         }}
                       >
                         <td className="p-2">{row.productName}</td>
-                        <td className="p-2 text-right">{Number(row.pcsQty) || 0}</td>
+                        <td className="p-2 text-right">{[
+                          Number(row.cartonQty) > 0 ? `${row.cartonQty} carton${Number(row.cartonQty) === 1 ? "" : "s"}` : "",
+                          Number(row.packQty) > 0 ? `${row.packQty} pack${Number(row.packQty) === 1 ? "" : "s"}` : "",
+                          Number(row.pcsQty) > 0 ? `${row.pcsQty} pcs` : "",
+                        ].filter(Boolean).join(" + ") || "0"}</td>
                         <td className="p-2 text-right">₦{Number(row.salesPrice || 0).toLocaleString()}</td>
                         <td className="p-2 text-right font-semibold">₦{Number(row.total || 0).toLocaleString()}</td>
                         <td className="p-2 text-right"><Button type="button" variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); setQuickRows((current) => current.filter((_, rowIndex) => rowIndex !== index)); if (quickEditingProduct === String(row.productName || "")) setQuickEditingProduct(null) }}>Remove</Button></td>

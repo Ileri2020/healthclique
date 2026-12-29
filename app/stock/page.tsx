@@ -121,6 +121,7 @@ const StockPage = () => {
   const [quickSearch, setQuickSearch] = useState("")
   const [quickSearchOpen, setQuickSearchOpen] = useState(false)
   const [quickSelectedProduct, setQuickSelectedProduct] = useState("")
+  const [quickQuantityDialog, setQuickQuantityDialog] = useState<"carton" | "pack" | null>(null)
   const [quickDraftRows, setQuickDraftRows] = useState<TableRow[]>([createBlankStockRow()])
   const [quickPurchaseRows, setQuickPurchaseRows] = useState<TableRow[]>([])
   const [quickProductImages, setQuickProductImages] = useState<Record<string, string>>({})
@@ -749,85 +750,107 @@ const StockPage = () => {
                   </div>
                 </div>
                 {quickDraftRows[0] ? (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm">
-                      <input type="checkbox" checked={Boolean(quickDraftRows[0].carton)} onChange={(event) => updateQuickDraft("carton", event.target.checked)} />
-                      Carton
-                    </label>
-                    <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm">
-                      <input type="checkbox" checked={Boolean(quickDraftRows[0].pack)} onChange={(event) => updateQuickDraft("pack", event.target.checked)} />
-                      Pack
-                    </label>
-                    <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm">
-                      <input type="checkbox" checked={Boolean(quickDraftRows[0].wholesale)} onChange={(event) => updateQuickDraft("wholesale", event.target.checked)} />
-                      Wholesale pricing
-                    </label>
-                    {quickDraftRows[0]._oldPcsRate !== "" && quickDraftRows[0]._oldPcsRate !== undefined ? (
-                      <label className="flex items-center gap-2 rounded-lg border bg-background p-3 text-sm text-amber-700 dark:text-amber-400">
-                        <input type="checkbox" checked={Boolean(quickDraftRows[0].usePreviousPcsRate)} onChange={(event) => updateQuickDraft("usePreviousPcsRate", event.target.checked)} />
-                        Previous piece rate ₦{Number(quickDraftRows[0]._oldPcsRate).toLocaleString()}
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                        <input type="checkbox" checked={Boolean(quickDraftRows[0].carton)} onChange={(event) => {
+                          updateQuickDraft("carton", event.target.checked)
+                          if (event.target.checked) setQuickQuantityDialog("carton")
+                        }} />
+                        Carton
                       </label>
-                    ) : null}
-                    {quickDraftRows[0].carton ? (
-                      <>
+                      <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                        <input type="checkbox" checked={Boolean(quickDraftRows[0].pack)} onChange={(event) => {
+                          updateQuickDraft("pack", event.target.checked)
+                          if (event.target.checked) setQuickQuantityDialog("pack")
+                        }} />
+                        Pack
+                      </label>
+                      <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+                        <input type="checkbox" checked={Boolean(quickDraftRows[0].wholesale)} onChange={(event) => updateQuickDraft("wholesale", event.target.checked)} />
+                        Wholesale pricing
+                      </label>
+                      {quickDraftRows[0]._oldPcsRate !== "" && quickDraftRows[0]._oldPcsRate !== undefined ? (
+                        <label className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+                          <input type="checkbox" checked={Boolean(quickDraftRows[0].usePreviousPcsRate)} onChange={(event) => updateQuickDraft("usePreviousPcsRate", event.target.checked)} />
+                          Previous piece rate ₦{Number(quickDraftRows[0]._oldPcsRate).toLocaleString()}
+                        </label>
+                      ) : null}
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <Label htmlFor="quick-stock-loose-pieces">Loose pieces</Label>
+                        <input id="quick-stock-loose-pieces" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsQty ?? "")} onChange={(event) => updateQuickDraft("pcsQty", event.target.value)} />
+                      </div>
+                      <div className="rounded-lg border bg-background p-3">
+                        <p className="text-sm text-muted-foreground">Total pieces</p>
+                        <p className="mt-1 text-lg font-semibold">{Number(quickDraftRows[0].totalPcs || 0).toLocaleString()} pcs</p>
+                      </div>
+                      <div>
+                        <Label htmlFor="quick-stock-cost">Purchase cost</Label>
+                        <input id="quick-stock-cost" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].costPrice ?? "")} onChange={(event) => updateQuickDraft("costPrice", event.target.value)} />
+                      </div>
+                      <div className="rounded-lg border bg-background p-3">
+                        <p className="text-sm text-muted-foreground">Cost per piece</p>
+                        <p className="mt-1 text-lg font-semibold">₦{Number(quickDraftRows[0].pcsRate || 0).toLocaleString()}</p>
+                      </div>
+                      {quickDraftRows[0].carton ? (
                         <div>
-                          <Label htmlFor="quick-stock-carton-qty">Carton quantity</Label>
-                          <input id="quick-stock-carton-qty" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].cartonQty ?? "")} onChange={(event) => updateQuickDraft("cartonQty", event.target.value)} />
+                          <Label htmlFor="quick-stock-carton-price">Carton sales price</Label>
+                          <input id="quick-stock-carton-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].cartonSalesPrice ?? "")} onChange={(event) => updateQuickDraft("cartonSalesPrice", event.target.value)} />
                         </div>
+                      ) : null}
+                      {quickDraftRows[0].pack ? (
                         <div>
-                          <Label htmlFor="quick-stock-packs-per-carton">Packs per carton</Label>
-                          <input id="quick-stock-packs-per-carton" type="number" min="1" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packsPerCarton ?? "")} onChange={(event) => updateQuickDraft("packsPerCarton", event.target.value)} />
+                          <Label htmlFor="quick-stock-pack-price">Pack sales price</Label>
+                          <input id="quick-stock-pack-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packSalesPrice ?? "")} onChange={(event) => updateQuickDraft("packSalesPrice", event.target.value)} />
                         </div>
-                      </>
-                    ) : null}
-                    {quickDraftRows[0].pack ? (
+                      ) : null}
                       <div>
-                        <Label htmlFor="quick-stock-pack-qty">Pack quantity</Label>
-                        <input id="quick-stock-pack-qty" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packQty ?? "")} onChange={(event) => updateQuickDraft("packQty", event.target.value)} />
+                        <Label htmlFor="quick-stock-piece-price">Piece sales price</Label>
+                        <input id="quick-stock-piece-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsSalesPrice ?? "")} onChange={(event) => updateQuickDraft("pcsSalesPrice", event.target.value)} />
                       </div>
-                    ) : null}
-                    {quickDraftRows[0].carton || quickDraftRows[0].pack ? (
                       <div>
-                        <Label htmlFor="quick-stock-pieces-per-pack">Pieces per pack</Label>
-                        <input id="quick-stock-pieces-per-pack" type="number" min="1" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsCount ?? "")} onChange={(event) => updateQuickDraft("pcsCount", event.target.value)} />
+                        <Label htmlFor="quick-stock-expiry">Expiry</Label>
+                        <input id="quick-stock-expiry" type="date" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].expiry ?? "")} onChange={(event) => updateQuickDraft("expiry", event.target.value)} />
                       </div>
-                    ) : null}
-                    <div>
-                      <Label htmlFor="quick-stock-loose-pieces">Loose pieces</Label>
-                      <input id="quick-stock-loose-pieces" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsQty ?? "")} onChange={(event) => updateQuickDraft("pcsQty", event.target.value)} />
                     </div>
-                    <div className="rounded-lg border bg-background p-3">
-                      <p className="text-sm text-muted-foreground">Total pieces</p>
-                      <p className="mt-1 text-lg font-semibold">{Number(quickDraftRows[0].totalPcs || 0).toLocaleString()} pcs</p>
-                    </div>
-                    <div>
-                      <Label htmlFor="quick-stock-cost">Purchase cost</Label>
-                      <input id="quick-stock-cost" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].costPrice ?? "")} onChange={(event) => updateQuickDraft("costPrice", event.target.value)} />
-                    </div>
-                    <div className="rounded-lg border bg-background p-3">
-                      <p className="text-sm text-muted-foreground">Cost per piece</p>
-                      <p className="mt-1 text-lg font-semibold">₦{Number(quickDraftRows[0].pcsRate || 0).toLocaleString()}</p>
-                    </div>
-                    {quickDraftRows[0].carton ? (
-                      <div>
-                        <Label htmlFor="quick-stock-carton-price">Carton sales price</Label>
-                        <input id="quick-stock-carton-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].cartonSalesPrice ?? "")} onChange={(event) => updateQuickDraft("cartonSalesPrice", event.target.value)} />
-                      </div>
-                    ) : null}
-                    {quickDraftRows[0].pack ? (
-                      <div>
-                        <Label htmlFor="quick-stock-pack-price">Pack sales price</Label>
-                        <input id="quick-stock-pack-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].packSalesPrice ?? "")} onChange={(event) => updateQuickDraft("packSalesPrice", event.target.value)} />
-                      </div>
-                    ) : null}
-                    <div>
-                      <Label htmlFor="quick-stock-piece-price">Piece sales price</Label>
-                      <input id="quick-stock-piece-price" type="number" min="0" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].pcsSalesPrice ?? "")} onChange={(event) => updateQuickDraft("pcsSalesPrice", event.target.value)} />
-                    </div>
-                    <div>
-                      <Label htmlFor="quick-stock-expiry">Expiry</Label>
-                      <input id="quick-stock-expiry" type="date" className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm" value={String(quickDraftRows[0].expiry ?? "")} onChange={(event) => updateQuickDraft("expiry", event.target.value)} />
-                    </div>
+                    <Dialog open={quickQuantityDialog !== null} onOpenChange={(open) => !open && setQuickQuantityDialog(null)}>
+                      <DialogContent className="max-w-sm">
+                        <DialogHeader>
+                          <DialogTitle>{quickQuantityDialog === "carton" ? "Set carton quantities" : "Set pack quantities"}</DialogTitle>
+                          <DialogDescription>Enter the packaging quantities for this product.</DialogDescription>
+                        </DialogHeader>
+                        <div className="grid gap-4 py-2">
+                          {(quickQuantityDialog === "carton"
+                            ? [
+                                { key: "cartonQty", label: "Carton quantity", min: 0 },
+                                { key: "packsPerCarton", label: "Packs per carton", min: 1 },
+                                { key: "pcsCount", label: "Pieces per pack", min: 1 },
+                              ]
+                            : [
+                                { key: "packQty", label: "Pack quantity", min: 0 },
+                                { key: "pcsCount", label: "Pieces per pack", min: 1 },
+                              ]
+                          ).map((field) => (
+                            <div key={field.key}>
+                              <Label htmlFor={`quick-stock-${field.key}`}>{field.label}</Label>
+                              <input
+                                id={`quick-stock-${field.key}`}
+                                type="number"
+                                min={field.min}
+                                className="mt-1 h-10 w-full rounded border bg-background px-3 text-sm"
+                                value={String(quickDraftRows[0][field.key] ?? "")}
+                                onChange={(event) => updateQuickDraft(field.key, event.target.value)}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                        <DialogFooter>
+                          <Button type="button" onClick={() => setQuickQuantityDialog(null)}>Done</Button>
+                        </DialogFooter>
+                      </DialogContent>
+                    </Dialog>
                   </div>
                 ) : null}
                 <div className="flex justify-end">

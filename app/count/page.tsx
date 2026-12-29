@@ -346,7 +346,7 @@ export default function StockCountPage() {
       }
 
       if (!selectedShelfFilter.trim() || selectedShelfFilter === ADD_TO_SHELF_OPTION || selectedShelfFilter === ALL_PRODUCTS_OPTION) {
-        const response = await fetch(`/api/inventory/count?date=${format(countDate, "yyyy-MM-dd")}`)
+        const response = await fetch(`/api/inventory/count?date=${format(countDate, "yyyy-MM-dd")}`, { cache: "no-store" })
         if (!response.ok) throw new Error("Unable to load count data")
         const data = await response.json()
         const localCount = readLocalCountForDate(format(countDate, "yyyy-MM-dd"))
@@ -406,7 +406,7 @@ export default function StockCountPage() {
       const query = new URLSearchParams({ date: format(countDate, "yyyy-MM-dd") })
       query.set("shelf", selectedShelfFilter.trim())
 
-      const response = await fetch(`/api/inventory/count?${query.toString()}`)
+      const response = await fetch(`/api/inventory/count?${query.toString()}`, { cache: "no-store" })
       if (!response.ok) throw new Error("Unable to load count data")
       const data = await response.json()
       const localCount = readLocalCountForDate(format(countDate, "yyyy-MM-dd"))
@@ -1041,16 +1041,28 @@ export default function StockCountPage() {
               <Label htmlFor="quick-count-product">Search stocked product</Label>
               <Input
                 id="quick-count-product"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={searchDropdownOpen && searchTerm.trim().length >= 3}
+                aria-controls="quick-count-product-options"
                 value={searchTerm}
                 onChange={(event) => {
                   setSearchTerm(event.target.value)
                   setQuickSelectedProductName(null)
                   setSearchDropdownOpen(event.target.value.trim().length >= 3)
                 }}
+                onFocus={() => {
+                  if (searchTerm.trim().length >= 3) setSearchDropdownOpen(true)
+                }}
+                onClick={() => {
+                  if (searchTerm.trim().length >= 3) setSearchDropdownOpen(true)
+                }}
                 placeholder="Type product name (3+ letters)..."
               />
-              {searchDropdownOpen && searchSuggestions.length > 0 ? (
-                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+              {searchDropdownOpen && searchTerm.trim().length >= 3 ? (
+                <div id="quick-count-product-options" role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-md border bg-popover p-1 shadow-lg">
+                  {loading ? <p className="px-3 py-2 text-sm text-muted-foreground">Loading stocked products...</p> : null}
+                  {!loading && searchSuggestions.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">No stocked products match this search.</p> : null}
                   {searchSuggestions.map((item) => (
                     <div key={item.productName} className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-accent">
                       <input
@@ -1059,7 +1071,7 @@ export default function StockCountPage() {
                         checked={quickMergeSelectedNames.some((name) => countProductKey(name) === countProductKey(item.productName))}
                         onChange={() => toggleQuickMergeProduct(item.productName)}
                       />
-                      <button type="button" className="flex-1 rounded px-1 py-1 text-left text-sm"
+                      <button type="button" role="option" aria-selected={false} className="flex-1 rounded px-1 py-1 text-left text-sm"
                         onMouseDown={(event) => {
                           event.preventDefault()
                           setQuickSelectedProductName(item.productName)
