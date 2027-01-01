@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
+import { resolveInventoryProductId } from "@/lib/inventory-products"
+import { InventoryProductResolutionError } from "@/lib/inventory-product-resolution"
 
 export async function GET(req: Request) {
   try {
@@ -55,6 +57,7 @@ export async function GET(req: Request) {
           orderBy: { createdAt: "desc" },
           select: {
             productName: true,
+            productId: true,
             costPrice: true,
             cartonCostPrice: true,
             packCostPrice: true,
@@ -79,6 +82,7 @@ export async function GET(req: Request) {
       string,
       {
         productName: string
+        productId?: string
         costPrice?: number
         cartonCostPrice?: number
         packCostPrice?: number
@@ -104,6 +108,7 @@ export async function GET(req: Request) {
       if (productKey && !latestByProduct.has(productKey)) {
         latestByProduct.set(productKey, {
           productName: stock.productName,
+          productId: stock.productId ?? undefined,
           costPrice: stock.costPrice ?? undefined,
           cartonCostPrice: stock.cartonCostPrice ?? undefined,
           packCostPrice: stock.packCostPrice ?? undefined,
@@ -231,6 +236,8 @@ export async function POST(req: Request) {
       }
     }
 
+    const productIds = await Promise.all(rows.map((row: any) =>
+      resolveInventoryProductId(row.productName, row.productId)))
     const amountPaid = Number(body.amountPaid) || 0
     const total = rows.reduce((sum: number, row: any) => sum + (Number(row.costPrice) || 0), 0)
     const stock = await prisma.inventory.create({
@@ -246,7 +253,7 @@ export async function POST(req: Request) {
         total,
         amountPaid,
         stocks: {
-          create: rows.map((row: any) => {
+          create: rows.map((row: any, index: number) => {
             const carton = Boolean(row.carton)
             const pack = Boolean(row.pack)
             const cartonQty = carton && row.cartonQty !== "" && row.cartonQty !== undefined && row.cartonQty !== null ? Number(row.cartonQty) : undefined
@@ -314,6 +321,7 @@ export async function POST(req: Request) {
             return {
               sn: row.sn === "" || row.sn === undefined ? undefined : Number(row.sn),
               productName: String(row.productName || ""),
+              productId: productIds[index],
               companyName: body.companyName ? String(body.companyName) : undefined,
               repName: body.repName ? String(body.repName) : undefined,
               carton,
@@ -343,6 +351,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json(stock)
   } catch (error) {
+    if (error instanceof InventoryProductResolutionError)
+      return NextResponse.json({ error: error.message }, { status: 400 })
     console.error(error)
     return NextResponse.json({ error: "Unable to save stock" }, { status: 500 })
   }

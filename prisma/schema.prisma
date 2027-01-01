@@ -86,6 +86,9 @@ model Category {
 model Product {
   id                        String                     @id @default(auto()) @map("_id") @db.ObjectId
   name                      String
+  webName                   String?
+  webPrice                  Float?
+  mergedFromWebProductId    String?                    @db.ObjectId
   description               String?
   category                  Category                   @relation(fields: [categoryId], references: [id])
   categoryId                String                     @db.ObjectId
@@ -100,6 +103,8 @@ model Product {
   healthConcernIds          String[]                   @db.ObjectId
   healthConcerns            HealthConcern[]            @relation(fields: [healthConcernIds], references: [id])
   stock                     Stock[] //@relation(fields: [stockId], references: [id])
+  inventorySales            InventorySale[]
+  inventoryStocks           InventoryStock[]
   //stockId  String?   @db.ObjectId
   reviews                   Review[]
   priceFeedbacks            PriceFeedback[]
@@ -125,6 +130,7 @@ model Product {
   @@index([brandId])
   @@index([createdAt])
   @@index([price])
+  @@index([mergedFromWebProductId])
 }
 
 //for inputing available product, after sales, deduct the quantity
@@ -179,6 +185,8 @@ model InventorySale {
   id              String    @id @default(auto()) @map("_id") @db.ObjectId
   inventory       Inventory @relation(fields: [inventoryId], references: [id])
   inventoryId     String    @db.ObjectId
+  product         Product?  @relation(fields: [productId], references: [id])
+  productId       String?   @db.ObjectId
   sn              Int?
   customerSn      Int?
   customerName    String?
@@ -200,6 +208,8 @@ model InventorySale {
   total           Float?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+
+  @@index([productId])
 }
 
 model VitalReading {
@@ -220,6 +230,8 @@ model InventoryStock {
   id              String    @id @default(auto()) @map("_id") @db.ObjectId
   inventory       Inventory @relation(fields: [inventoryId], references: [id])
   inventoryId     String    @db.ObjectId
+  product         Product?  @relation(fields: [productId], references: [id])
+  productId       String?   @db.ObjectId
   sn              Int?
   productName     String
   companyName     String?
@@ -246,6 +258,8 @@ model InventoryStock {
   expiry          DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+
+  @@index([productId])
 }
 
 model ProductShelf {

@@ -15,8 +15,8 @@ export async function PATCH(request: Request) {
     if (oldName === newName) return NextResponse.json({ error: "The product name is unchanged" }, { status: 400 })
 
     const [stocks, sales] = await Promise.all([
-      prisma.inventoryStock.findMany({ where: { productName: oldName }, select: { id: true } }),
-      prisma.inventorySale.findMany({ where: { productName: oldName }, select: { id: true } }),
+      prisma.inventoryStock.findMany({ where: { productName: oldName }, select: { id: true, productId: true } }),
+      prisma.inventorySale.findMany({ where: { productName: oldName }, select: { id: true, productId: true } }),
     ])
 
     if (!stocks.length && !sales.length) return NextResponse.json({ error: "No saved product references found" }, { status: 404 })
@@ -25,6 +25,18 @@ export async function PATCH(request: Request) {
       prisma.inventoryStock.updateMany({ where: { productName: oldName }, data: { productName: newName } }),
       prisma.inventorySale.updateMany({ where: { productName: oldName }, data: { productName: newName } }),
     ])
+    const linkedProductIds = [...new Set([...stocks, ...sales]
+      .map((row) => row.productId)
+      .filter((id): id is string => Boolean(id)))]
+    if (linkedProductIds.length === 1) {
+      const product = await prisma.product.findUnique({
+        where: { id: linkedProductIds[0] },
+        select: { id: true, name: true },
+      })
+      if (product?.name.trim().toLocaleLowerCase() === oldName.toLocaleLowerCase()) {
+        await prisma.product.update({ where: { id: product.id }, data: { name: newName } })
+      }
+    }
 
     return NextResponse.json({ renamed: true, stockCount: stocks.length, salesCount: sales.length, productName: newName })
   } catch (error) {

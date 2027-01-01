@@ -129,6 +129,7 @@ const SalesPage = () => {
   const [customerNamesLoading, setCustomerNamesLoading] = useState(true)
   const [activeCustomerSectionId, setActiveCustomerSectionId] = useState<string | null>(null)
   const [stockPricing, setStockPricing] = useState<Record<string, StockPricingInfo>>({})
+  const [productIds, setProductIds] = useState<Record<string, string>>({})
   const [mergeSource, setMergeSource] = useState<string | null>(null)
   const [mergeTarget, setMergeTarget] = useState("")
   const [mergeSearchOpen, setMergeSearchOpen] = useState(false)
@@ -202,6 +203,7 @@ const SalesPage = () => {
     const localCatalog = readLocalProductCatalog()
     if (localCatalog) {
       setCachedProducts(localCatalog.productNames)
+      setProductIds(localCatalog.productIds ?? {})
       setStockPricing(localCatalog.stockPricing)
     }
   }, [session?.user?.name])
@@ -274,19 +276,25 @@ const SalesPage = () => {
       if (names.length) {
         setCachedProducts(names)
         const pricing = catalog.stockPricing && typeof catalog.stockPricing === "object" ? catalog.stockPricing : {}
+        const catalogProductIds = catalog.productIds && typeof catalog.productIds === "object" ? catalog.productIds : {}
         setStockPricing(pricing)
+        setProductIds(catalogProductIds)
         saveLocalProductCatalog({
           productNames: names,
+          productIds: catalogProductIds,
           stockPricing: pricing,
           stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [],
         })
       } else {
-        setCachedProducts(readLocalProductCatalog()?.productNames ?? [])
+        const localCatalog = readLocalProductCatalog()
+        setCachedProducts(localCatalog?.productNames ?? [])
+        setProductIds(localCatalog?.productIds ?? {})
       }
     } catch (error) {
       console.error(error)
       const cachedNames = readLocalProductCatalog()?.productNames ?? []
       setCachedProducts(cachedNames)
+      setProductIds(readLocalProductCatalog()?.productIds ?? {})
       if (cachedNames.length) toast.info("Online product search is unavailable. Showing cached sales products.")
       else toast.error("Unable to load sales products. Check the connection and try again.")
     } finally {
@@ -353,13 +361,16 @@ const SalesPage = () => {
       }
 
       const names = catalog.productNames.filter((name: unknown): name is string => typeof name === "string" && Boolean(name.trim()))
+      const catalogProductIds = catalog.productIds && typeof catalog.productIds === "object" ? catalog.productIds : {}
       const pricing = catalog.stockPricing && typeof catalog.stockPricing === "object" ? catalog.stockPricing : {}
       saveLocalProductCatalog({
         productNames: names,
+        productIds: catalogProductIds,
         stockPricing: pricing,
         stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [],
       })
       setCachedProducts(names)
+      setProductIds(catalogProductIds)
       setStockPricing(pricing)
 
       const countDate = format(new Date(), "yyyy-MM-dd")
@@ -395,6 +406,7 @@ const SalesPage = () => {
     if (localDev && operationMode === "offline") {
       const catalog = readLocalProductCatalog()
       setCachedProducts(catalog?.productNames ?? [])
+      setProductIds(catalog?.productIds ?? {})
       setStockPricing(catalog?.stockPricing ?? {})
       setCustomerNamesLoading(false)
       return
@@ -733,7 +745,12 @@ const SalesPage = () => {
         cashPaid: paymentForGroup(section, section.groupIndex).cashPaid === "" ? undefined : Number(paymentForGroup(section, section.groupIndex).cashPaid),
         posPayment: paymentForGroup(section, section.groupIndex).posPayment === "" ? undefined : Number(paymentForGroup(section, section.groupIndex).posPayment),
         change: paymentForGroup(section, section.groupIndex).change === "" ? undefined : Number(paymentForGroup(section, section.groupIndex).change),
-        rows: section.validRows.map((row) => ({ ...row, customerName: section.customerName.trim(), wholesale: Boolean(row.wholesale) || section.globalWholesale })),
+        rows: section.validRows.map((row) => ({
+          ...row,
+          productId: productIds[normalizeSaleProductName(row.productName)],
+          customerName: section.customerName.trim(),
+          wholesale: Boolean(row.wholesale) || section.globalWholesale,
+        })),
       })),
     }
 
@@ -1166,7 +1183,11 @@ const SalesPage = () => {
                       paymentMethod: quickPaymentMethod,
                       cashPaid: quickPaymentMethod === "pos" ? 0 : Number(quickCashPaid) || 0,
                       posPayment: quickPaymentMethod === "cash" ? 0 : Number(quickCashPaid) || 0,
-                      rows: quickRows.map((row) => ({ ...row, customerName: quickCustomerName })),
+                      rows: quickRows.map((row) => ({
+                        ...row,
+                        productId: productIds[normalizeSaleProductName(row.productName)],
+                        customerName: quickCustomerName,
+                      })),
                     }],
                 }
                 if (localDev && operationMode === "offline") {

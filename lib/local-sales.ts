@@ -20,8 +20,10 @@ export type LocalSale = {
 
 export type LocalProductCatalog = {
   productNames: string[]
+  productIds?: Record<string, string>
   stockRows: Array<{
     productName: string
+    productId?: string
     carton?: boolean
     cartonQty?: number | null
     packsPerCarton?: number | null
@@ -105,17 +107,22 @@ export const readLocalProductCatalog = (): LocalProductCatalog | null => {
   try {
     const catalog = JSON.parse(window.localStorage.getItem(CATALOG_STORAGE_KEY) ?? "null")
     return catalog && Array.isArray(catalog.productNames) && catalog.stockPricing
-      ? { ...catalog, stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [] }
+      ? {
+          ...catalog,
+          productIds: catalog.productIds && typeof catalog.productIds === "object" ? catalog.productIds : {},
+          stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [],
+        }
       : null
   } catch {
     return null
   }
 }
 
-export const saveLocalProductCatalog = (update: Partial<Pick<LocalProductCatalog, "productNames" | "stockPricing" | "stockRows">>) => {
+export const saveLocalProductCatalog = (update: Partial<Pick<LocalProductCatalog, "productNames" | "productIds" | "stockPricing" | "stockRows">>) => {
   const current = readLocalProductCatalog()
   const next: LocalProductCatalog = {
     productNames: update.productNames ?? current?.productNames ?? [],
+    productIds: update.productIds ?? current?.productIds ?? {},
     stockRows: update.stockRows ?? current?.stockRows ?? [],
     stockPricing: update.stockPricing ?? current?.stockPricing ?? {},
     updatedAt: new Date().toISOString(),

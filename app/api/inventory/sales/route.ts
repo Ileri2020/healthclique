@@ -1,31 +1,10 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { findUnknownInventorySaleProducts, getPreviouslyStockedOrSoldProductNames } from "@/lib/inventory-sales-validation"
+import { createInventorySaleRows } from "@/lib/inventory-products"
+import { InventoryProductResolutionError } from "@/lib/inventory-product-resolution"
 
-const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
 const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
-
-const createSaleRow = (row: any, customerName?: string) => ({
-  sn: optionalNumber(row.sn),
-  customerSn: optionalNumber(row.customerSn),
-  customerName: row.customerName === "" ? undefined : String(row.customerName || customerName || ""),
-  productName: String(row.productName || ""),
-  carton: Boolean(row.carton),
-  cartonQty: optionalNumber(row.cartonQty),
-  packsPerCarton: optionalNumber(row.packsPerCarton),
-  pack: Boolean(row.pack),
-  wholesale: Boolean(row.wholesale),
-  pcsCount: optionalNumber(row.pcsCount),
-  packQty: optionalNumber(row.packQty),
-  pcsQty: optionalNumber(row.pcsQty),
-  totalPcs: optionalNumber(row.totalPcs),
-  qty: optionalNumber(row.qty),
-  costPrice: optionalNumber(row.costPrice),
-  packSalesPrice: optionalNumber(row.salesPrice),
-  pcsSalesPrice: optionalNumber(row.salesPrice),
-  price: optionalNumber(row.salesPrice),
-  total: optionalNumber(row.total),
-})
 
 export async function GET(req: Request) {
   try {
@@ -62,6 +41,7 @@ export async function GET(req: Request) {
         sn: sale.sn,
         customerName: sale.customerName ?? "",
         productName: sale.productName,
+        productId: sale.productId ?? undefined,
         qty: sale.totalPcs ?? sale.qty ?? 0,
         amount: sale.total ?? 0,
         carton: sale.carton,
@@ -113,7 +93,7 @@ export async function POST(req: Request) {
             cashPaid: section.cashPaid === undefined ? undefined : Number(section.cashPaid),
             posPayment: section.posPayment === undefined ? undefined : Number(section.posPayment),
             change: section.change === undefined ? undefined : Number(section.change),
-            sales: { create: section.rows.map((row: any) => createSaleRow(row, section.customerName)) },
+            sales: { create: await createInventorySaleRows(section.rows, section.customerName) },
           },
         })
         sales.push(sale)
@@ -142,13 +122,15 @@ export async function POST(req: Request) {
         posPayment: posPayment === undefined ? undefined : Number(posPayment),
         change: change === undefined ? undefined : Number(change),
         sales: {
-          create: rows.map((row: any) => createSaleRow(row, customerName)),
+          create: await createInventorySaleRows(rows, customerName),
         },
       },
     })
 
     return NextResponse.json(sales)
   } catch (error) {
+    if (error instanceof InventoryProductResolutionError)
+      return NextResponse.json({ error: error.message }, { status: 400 })
     console.error(error)
     return NextResponse.json({ error: "Unable to save sales" }, { status: 500 })
   }

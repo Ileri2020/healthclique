@@ -2,8 +2,9 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { findUnknownInventorySaleProducts, getPreviouslyStockedOrSoldProductNames } from "@/lib/inventory-sales-validation"
+import { createInventorySaleRows } from "@/lib/inventory-products"
+import { InventoryProductResolutionError } from "@/lib/inventory-product-resolution"
 
-const optionalNumber = (value: unknown) => value === "" || value == null ? undefined : Number(value)
 const optionalString = (value: unknown) => value == null || value === "" ? undefined : String(value).trim() || undefined
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -49,33 +50,15 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         change: payment.change === undefined ? undefined : Number(payment.change),
         sales: {
           deleteMany: {},
-          create: rows.map((row: any) => ({
-            sn: optionalNumber(row.sn),
-            customerSn: optionalNumber(row.customerSn),
-            customerName: row.customerName || body.customerName || undefined,
-            productName: String(row.productName || ""),
-            carton: Boolean(row.carton),
-            cartonQty: optionalNumber(row.cartonQty),
-            packsPerCarton: optionalNumber(row.packsPerCarton),
-            pack: Boolean(row.pack),
-            wholesale: Boolean(row.wholesale),
-            pcsCount: optionalNumber(row.pcsCount),
-            packQty: optionalNumber(row.packQty),
-            pcsQty: optionalNumber(row.pcsQty),
-            totalPcs: optionalNumber(row.totalPcs),
-            qty: optionalNumber(row.qty),
-            costPrice: optionalNumber(row.costPrice),
-            packSalesPrice: optionalNumber(row.salesPrice ?? row.packSalesPrice),
-            pcsSalesPrice: optionalNumber(row.salesPrice ?? row.pcsSalesPrice),
-            price: optionalNumber(row.salesPrice ?? row.price),
-            total: optionalNumber(row.total),
-          })),
+          create: await createInventorySaleRows(rows, optionalString(body.customerName)),
         },
       },
       include: { sales: true },
     })
     return NextResponse.json(inventory)
   } catch (error) {
+    if (error instanceof InventoryProductResolutionError)
+      return NextResponse.json({ error: error.message }, { status: 400 })
     console.error(error)
     return NextResponse.json({ error: "Unable to update sales" }, { status: 500 })
   }

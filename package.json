@@ -7,8 +7,10 @@
     "build": "npx prisma generate && next build",
     "consolidate": "node consolidate.js",
     "ensure:desktop-staff": "node scripts/ensure-desktop-staff.mjs",
+    "inventory:merge-products": "node scripts/merge-inventory-products.mjs",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:inventory-compat": "node --experimental-strip-types --test lib/inventory-product-resolution.test.ts"
   },
   "engines": {
     "node": "24.x"

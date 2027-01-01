@@ -23,6 +23,7 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
         select: {
           productName: true,
+          productId: true,
           carton: true,
           costPrice: true,
           pcsCostPrice: true,
@@ -42,7 +43,7 @@ export async function GET() {
           wholesalePcsSalesPrice: true,
         },
       }),
-      prisma.inventorySale.findMany({ select: { productName: true } }),
+      prisma.inventorySale.findMany({ select: { productName: true, productId: true } }),
     ])
 
     const productNames = Array.from(new Set(
@@ -52,6 +53,19 @@ export async function GET() {
     )).sort((a, b) => a.localeCompare(b))
 
     const stockPricing: Record<string, CatalogPricing> = {}
+    const productIds: Record<string, string> = {}
+    const ambiguousProductNames = new Set<string>()
+    for (const item of [...inventoryStocks, ...inventorySales]) {
+      const key = item.productName.trim().toLowerCase()
+      if (!key || !item.productId || ambiguousProductNames.has(key)) continue
+      if (productIds[key] && productIds[key] !== item.productId) {
+        delete productIds[key]
+        ambiguousProductNames.add(key)
+      } else {
+        productIds[key] = item.productId
+      }
+    }
+
     const recentCostsByProduct = new Map<string, number[]>()
     const recentEntriesSeenByProduct = new Map<string, number>()
 
@@ -105,6 +119,7 @@ export async function GET() {
 
     const stockRows = inventoryStocks.map((stock) => ({
       productName: stock.productName,
+      productId: stock.productId ?? undefined,
       carton: stock.carton,
       cartonQty: stock.cartonQty,
       packsPerCarton: stock.packsPerCarton,
@@ -118,7 +133,7 @@ export async function GET() {
       cartonSalesPrice: stock.cartonSalesPrice,
       expiry: stock.expiry?.toISOString() ?? null,
     }))
-    return NextResponse.json({ productNames, stockPricing, stockRows, updatedAt: new Date().toISOString() })
+    return NextResponse.json({ productNames, productIds, stockPricing, stockRows, updatedAt: new Date().toISOString() })
   } catch (error) {
     console.error("Unable to load sales product catalog", error)
     return NextResponse.json({ error: "Unable to get products and prices from the database" }, { status: 500 })

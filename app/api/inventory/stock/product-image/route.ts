@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
 import { handleUpload } from "@/app/api/file/cloudinary"
+import { resolveInventoryProductId } from "@/lib/inventory-products"
+import { InventoryProductResolutionError } from "@/lib/inventory-product-resolution"
 
 export async function POST(request: Request) {
   const session = await auth()
@@ -15,9 +17,10 @@ export async function POST(request: Request) {
     const file = typeof body.file === "string" ? body.file : ""
     if (!productName) return NextResponse.json({ error: "Product name required" }, { status: 400 })
 
-    let product = await prisma.product.findFirst({
-      where: { name: { equals: productName, mode: "insensitive" } },
-    })
+    const productId = await resolveInventoryProductId(productName, body.productId)
+    let product = productId
+      ? await prisma.product.findUnique({ where: { id: productId } })
+      : await prisma.product.findFirst({ where: { name: { equals: productName, mode: "insensitive" } } })
     if (!product) {
       const category = await prisma.category.upsert({
         where: { name: "Uncategorized" },
@@ -43,6 +46,8 @@ export async function POST(request: Request) {
     })
     return NextResponse.json({ id: product.id, url: uploaded.secure_url })
   } catch (error) {
+    if (error instanceof InventoryProductResolutionError)
+      return NextResponse.json({ error: error.message }, { status: 400 })
     console.error("Unable to save Count product image", error)
     return NextResponse.json({ error: "Unable to save product image" }, { status: 500 })
   }

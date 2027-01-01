@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { prisma } from "@/lib/prisma"
+import { resolveInventoryProductId } from "@/lib/inventory-products"
+import { InventoryProductResolutionError } from "@/lib/inventory-product-resolution"
 
 const parseExpiry = (value: unknown) => {
   if (typeof value !== "string" || !value.trim()) return null
@@ -31,6 +33,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
     const body = await request.json()
     const rows = Array.isArray(body.rows) ? body.rows : []
+    const productIds = await Promise.all(rows.map((row: any) =>
+      resolveInventoryProductId(row.productName, row.productId)))
     const amountPaid = Number(body.amountPaid) || 0
     const total = rows.reduce((sum: number, row: any) => sum + (Number(row.costPrice) || 0), 0)
     const inventory = await prisma.inventory.update({
@@ -41,7 +45,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         amountPaid,
         stocks: {
           deleteMany: {},
-          create: rows.map((row: any) => {
+          create: rows.map((row: any, index: number) => {
             const carton = Boolean(row.carton)
             const pack = Boolean(row.pack)
             const isWs = Boolean(row.wholesale)
@@ -49,6 +53,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             return {
               sn: row.sn === "" || row.sn === undefined || row.sn === null ? undefined : Number(row.sn),
               productName: String(row.productName || ""),
+              productId: productIds[index],
               companyName: body.companyName ? String(body.companyName) : undefined,
               repName: body.repName ? String(body.repName) : undefined,
               carton,
@@ -78,6 +83,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     })
     return NextResponse.json(inventory)
   } catch (error) {
+    if (error instanceof InventoryProductResolutionError)
+      return NextResponse.json({ error: error.message }, { status: 400 })
     console.error(error)
     return NextResponse.json({ error: "Unable to update stock" }, { status: 500 })
   }

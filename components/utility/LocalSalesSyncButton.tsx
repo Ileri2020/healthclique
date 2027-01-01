@@ -65,6 +65,7 @@ export function LocalSalesSyncButton({ fullWidth = false }: Props) {
         throw new Error("The product catalog response was incomplete")
       saveLocalProductCatalog({
         productNames: catalog.productNames.filter((name: unknown) => typeof name === "string" && Boolean(name.trim())),
+        productIds: catalog.productIds && typeof catalog.productIds === "object" ? catalog.productIds : {},
         stockPricing: catalog.stockPricing,
         stockRows: Array.isArray(catalog.stockRows) ? catalog.stockRows : [],
       })
