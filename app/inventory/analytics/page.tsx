@@ -38,6 +38,7 @@ import {
 } from "recharts"
 import { toast } from "sonner"
 import { VisitAnalysisChart } from "@/components/analytics/charts/VisitAnalysisChart"
+import AdminAnalyticsDashboard from "@/components/analytics/AdminAnalyticsDashboard"
 
 type DailyPoint = {
   date: string
@@ -1133,6 +1134,7 @@ export default function InventoryAnalyticsPage() {
         Gross profit deducts cost of goods sold using the latest recorded stock cost-per-piece on or before each sale; for products with ₦0 cost price, profit is estimated as the 0.3 excess of a 1.3 markup (revenue × 0.3 / 1.3).
         Net profit further deducts expenses recorded in the expenses ledger, including shared expenses prorated over their date spans.
       </p>
+      <AdminAnalyticsDashboard />
     </main>
   )
 }

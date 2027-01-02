@@ -26,9 +26,7 @@ const inventoryLinks = [
   { path: "/expenses", name: "Expenses", title: "Expenses" },
   { path: "/vitals", name: "Vitals", title: "Blood pressure tracker" },
   { path: "/staff", name: "Staff signup", title: "Register a customer" },
-  { path: "/sales/all", name: "All sales", title: "All sales" },
   { path: "/inventory/analytics", name: "Analytics", title: "Inventory analytics" },
-  { path: "/stock/all", name: "All stock", title: "All stock" },
 ]
 
 const Nav = () => {

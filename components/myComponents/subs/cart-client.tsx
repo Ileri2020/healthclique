@@ -10,7 +10,6 @@ import {
   Loader2, 
   CreditCard, 
   Landmark, 
-  LayoutList,
   MapPin,
   AlertCircle,
   Ticket,
@@ -201,10 +200,8 @@ export function CartClient({ className, cart: _unusedCart }: CartClientProps) {
     });
   }, [items, selectedAddressId, withDelivery, appliedCoupon?.code, discountAmountRounded, deliveryFeeRounded]);
 
-  const isCartUnchanged = savedCartMeta?.snapshot === currentCartSnapshot;
-  const hasSavedCart = Boolean(savedCartMeta?.cartId);
-  const showCheckoutButton = items.length > 0 && (!hasSavedCart || !isCartUnchanged);
-  const showPaymentButtons = items.length > 0 && hasSavedCart && isCartUnchanged;
+
+  const showPaymentButtons = items.length > 0;
 
   const role = user?.role || "customer";
   const markup = PRICE_MARKUPS[role as keyof typeof PRICE_MARKUPS] || 1.3;
@@ -645,17 +642,6 @@ export function CartClient({ className, cart: _unusedCart }: CartClientProps) {
           {/* Buttons Block */}
           {user?.id !== 'nil' && !isCheckingOut && (
             <div className="space-y-2">
-              {showCheckoutButton && (
-                <Button 
-                  className="w-full h-11 rounded-xl font-black shadow-lg shadow-primary/10 hover:shadow-primary/20 transition-all gap-2"
-                  disabled={!selectedAddressId || !termsAccepted}
-                  onClick={() => handlePaymentMethod(null)}
-                >
-                    <LayoutList className="w-4 h-4" />
-                    Checkout
-                </Button>
-              )}
-
               {showPaymentButtons && (
                 <>
                   <div className="grid grid-cols-2 gap-2">
@@ -696,7 +682,7 @@ export function CartClient({ className, cart: _unusedCart }: CartClientProps) {
 
               {showPaymentButtons && (
                 <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs font-black text-primary">
-                  Cart saved. Use a payment option to complete your order.
+                  Choose a payment option to complete your order.
                 </div>
               )}
             </div>

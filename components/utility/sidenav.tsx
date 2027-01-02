@@ -8,7 +8,7 @@ import { usePathname } from 'next/navigation';
 import { GlobalSearch } from "../myComponents/subs/GlobalSearch"
 import { useEffect, useState } from "react"
 import axios from "axios"
-import { Archive, ChevronRight, ClipboardCheck, ClipboardList, DollarSign, HeartPulse, LayoutGrid, Package, Stethoscope, Tag, ShoppingCart, MessageSquare, Camera, LogOut, UserPlus } from "lucide-react"
+import { ChevronRight, ClipboardCheck, DollarSign, HeartPulse, LayoutGrid, Package, Stethoscope, Tag, ShoppingCart, MessageSquare, Camera, LogOut, UserPlus } from "lucide-react"
 import { Cart } from "../myComponents/subs/cart"
 import { Button } from "../ui/button";
 import { SnapPrescription } from "../myComponents/subs/SnapPrescription";
@@ -28,9 +28,7 @@ const inventoryLinks = [
     { path: "/expenses", name: "Expenses", title: "Expenses", icon: DollarSign },
     { path: "/vitals", name: "Vitals", title: "Blood pressure tracker", icon: HeartPulse },
     { path: "/staff", name: "Staff signup", title: "Register a customer", icon: UserPlus },
-    { path: "/sales/all", name: "All sales", title: "All sales", icon: ClipboardList },
     { path: "/inventory/analytics", name: "Analytics", title: "Analytics", icon: LayoutGrid },
-    { path: "/stock/all", name: "All stock", title: "All stock", icon: Archive },
 ];
 
 const Sidenav = () => {
