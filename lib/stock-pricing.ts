@@ -50,6 +50,66 @@ export interface ProductWithStock {
     name: string;
     price: number;
     stock?: StockItem[];
+    webPrice?: number | null;
+    mergedFromWebProductId?: string | null;
+    inventoryStocks?: Array<{
+        pcsSalesPrice?: number | null;
+        packSalesPrice?: number | null;
+        cartonSalesPrice?: number | null;
+        pcsCount?: number | null;
+        packsPerCarton?: number | null;
+    }>;
+    inventorySales?: Array<{
+        price?: number | null;
+        pcsSalesPrice?: number | null;
+        packSalesPrice?: number | null;
+        total?: number | null;
+        totalPcs?: number | null;
+        pcsQty?: number | null;
+        qty?: number | null;
+    }>;
+}
+
+function positivePrice(value: number | null | undefined): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function getStockRetailPrice(product: ProductWithStock): number | undefined {
+    const stock = product.inventoryStocks?.[0];
+    if (!stock) return undefined;
+
+    const piecePrice = positivePrice(stock.pcsSalesPrice);
+    if (piecePrice) return piecePrice;
+
+    const packPrice = positivePrice(stock.packSalesPrice);
+    if (packPrice) {
+        const piecesPerPack = positivePrice(stock.pcsCount);
+        return piecesPerPack ? packPrice / piecesPerPack : packPrice;
+    }
+
+    const cartonPrice = positivePrice(stock.cartonSalesPrice);
+    if (cartonPrice) {
+        const piecesPerCarton = (positivePrice(stock.packsPerCarton) ?? 0) * (positivePrice(stock.pcsCount) ?? 0);
+        return piecesPerCarton > 0 ? cartonPrice / piecesPerCarton : cartonPrice;
+    }
+
+    return undefined;
+}
+
+function getLastSoldPrice(product: ProductWithStock): number | undefined {
+    const sale = product.inventorySales?.[0];
+    if (!sale) return undefined;
+
+    const directPrice = positivePrice(sale.price)
+        ?? positivePrice(sale.pcsSalesPrice)
+        ?? positivePrice(sale.packSalesPrice);
+    if (directPrice) return directPrice;
+
+    const total = positivePrice(sale.total);
+    const quantity = positivePrice(sale.totalPcs)
+        ?? positivePrice(sale.pcsQty)
+        ?? positivePrice(sale.qty);
+    return total && quantity ? total / quantity : undefined;
 }
 
 /**
@@ -68,6 +128,15 @@ export function getTotalStockQuantity(stocks: StockItem[]): number {
  * @returns Current dynamic selling price
  */
 export function getProductPrice(product: ProductWithStock, role: UserRole = 'customer'): number {
+    const retailStockPrice = getStockRetailPrice(product);
+    if (retailStockPrice) return retailStockPrice;
+
+    const isImportedFixedPrice = product.webPrice != null || product.mergedFromWebProductId != null;
+    if (isImportedFixedPrice) return (product.price || 0) * 1.3;
+
+    const lastSoldPrice = getLastSoldPrice(product);
+    if (lastSoldPrice) return lastSoldPrice;
+
     // Get the base cost first
     let baseCost = product.price || 0;
 

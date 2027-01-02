@@ -33,7 +33,7 @@ export const GlobalSearch = ({ placeholder = "Search for medications, brands or 
   // Fetch products once on mount
   useEffect(() => {
     setIsLoading(true);
-    axios.get(`/api/dbhandler?model=product&include=category,brand,stock,activeIngredients`)
+    axios.get(`/api/dbhandler?model=product&include=category,brand,stock,activeIngredients&storePricing=true`)
       .then(res => {
         setAllProducts(res.data);
       })
@@ -61,6 +61,7 @@ export const GlobalSearch = ({ placeholder = "Search for medications, brands or 
     params.set("model", "product");
     params.set("query", query);
     params.set("include", "category,brand,stock,activeIngredients");
+    params.set("storePricing", "true");
     if (br !== "All") params.set("brand", br);
     if (cat !== "All") params.set("categoryName", cat);
 

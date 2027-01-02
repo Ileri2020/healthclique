@@ -3,7 +3,7 @@
 import { CartItem } from "@/components/myComponents/subs/cart";
 import * as React from "react";
 import { useAppContext } from "./useAppContext";
-import { PRICE_MARKUPS } from "@/lib/stock-pricing";
+import { getProductPrice, PRICE_MARKUPS } from "@/lib/stock-pricing";
 
 //import type { CartItem } from "~/ui/components/cart";
 
@@ -119,8 +119,15 @@ export function CartProvider({ children }: React.PropsWithChildren) {
   );
 
   const subtotal = React.useMemo(
-    () => items.reduce((t, i) => t + (i.price * markup) * i.quantity, 0),
-    [items, markup],
+    () => items.reduce((total, item) => {
+      const unitPrice = item.isSpecial
+        ? Number(item.customPrice ?? 0)
+        : item.bulkPriceId
+          ? item.price * markup
+          : getProductPrice(item, role);
+      return total + unitPrice * item.quantity;
+    }, 0),
+    [items, markup, role],
   );
 
   /* ----------------------------- Context value -------------------------- */

@@ -40,7 +40,7 @@ import { useCart } from '@/hooks/use-cart';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useAppContext } from '@/hooks/useAppContext';
 import { cn } from '@/lib/utils';
-import { formatPrice, roundUpToNearest5, PRICE_MARKUPS } from '@/lib/stock-pricing';
+import { formatPrice, getProductPrice, roundUpToNearest5, PRICE_MARKUPS } from '@/lib/stock-pricing';
 import axios from 'axios';
 import { toast } from 'sonner';
 
@@ -519,7 +519,13 @@ export function CartClient({ className, cart: _unusedCart }: CartClientProps) {
                       </button>
                     </div>
                     <p className="text-sm font-black text-primary">
-                      ₦{formatPrice(item.price * markup * item.quantity)}
+                      ₦{formatPrice(
+                        (item.isSpecial
+                          ? Number(item.customPrice ?? 0)
+                          : item.bulkPriceId
+                            ? item.price * markup
+                            : getProductPrice(item, role)) * item.quantity
+                      )}
                     </p>
                   </div>
                 </div>

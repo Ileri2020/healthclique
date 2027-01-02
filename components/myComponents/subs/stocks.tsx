@@ -50,7 +50,7 @@ const Stocks = () => {
     setLoading(true);
     setError(null);
     try {
-      let url = '/api/dbhandler?model=product&include=category,brand,stock';
+      let url = '/api/dbhandler?model=product&include=category,brand,stock&storePricing=true';
       
       if (brandFilter) url += `&brand=${encodeURIComponent(brandFilter)}`;
       if (categoryFilter) url += `&categoryName=${encodeURIComponent(categoryFilter)}`;

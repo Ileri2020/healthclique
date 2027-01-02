@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import bcrypt from "bcrypt";
 import cloudinary from "cloudinary";
 import { auth } from "@/auth";
+import { storePricingInclude } from "@/lib/store-pricing-query";
 
 cloudinary.v2.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -289,6 +290,9 @@ export async function GET(req: NextRequest) {
         } else {
           include.category = true;
         }
+        if (searchParams.get("storePricing") === "true") {
+          Object.assign(include, storePricingInclude);
+        }
 
         const query = {
           where,
@@ -407,6 +411,9 @@ export async function GET(req: NextRequest) {
         include.healthConcerns = true;
         include.bulkPrices = true;
         include.reviews = { include: { user: { select: { name: true, avatarUrl: true } } } };
+        if (searchParams.get("storePricing") === "true") {
+          Object.assign(include, storePricingInclude);
+        }
       }
 
       if (model === "cart") {

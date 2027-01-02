@@ -45,12 +45,12 @@ const Description = () => {
       setLoading(true);
       try {
         // Fetch current product
-        const res = await fetch(`/api/dbhandler?model=product&id=${id}`);
+        const res = await fetch(`/api/dbhandler?model=product&id=${id}&storePricing=true`);
         const data = await res.json();
         setProduct(data);
 
         // Fetch similar products (same category or brand)
-        let simUrl = `/api/dbhandler?model=product`;
+        let simUrl = `/api/dbhandler?model=product&storePricing=true`;
         if (data.categoryId) simUrl += `&categoryId=${data.categoryId}`;
         
         const simRes = await fetch(simUrl);

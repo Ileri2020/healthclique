@@ -3,8 +3,9 @@ import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
 import axios from "axios";
 import { sendOrderNotification, sendPaymentConfirmationEmail } from "@/lib/nodemailer";
-import { PRICE_MARKUPS } from "@/lib/stock-pricing";
+import { getProductPrice, PRICE_MARKUPS } from "@/lib/stock-pricing";
 import { auth } from "@/auth";
+import { storePricingInclude } from "@/lib/store-pricing-query";
 
 
 function generateTxRef() {
@@ -243,7 +244,7 @@ export async function POST(req: NextRequest) {
     const regularItems = items.filter((item: any) => !item.isSpecial && !item.productId?.startsWith("special-"));
     const products = await prisma.product.findMany({
       where: { id: { in: regularItems.map((item: any) => item.productId).filter(Boolean) } },
-      include: { bulkPrices: true }
+      include: { bulkPrices: true, ...storePricingInclude }
     });
 
     const markup = PRICE_MARKUPS[user.role] || 1.3;
@@ -258,13 +259,16 @@ export async function POST(req: NextRequest) {
       const product = products.find(p => p.id === item.productId);
       if (!product) continue;
 
-      let price = product.price;
+      let price = getProductPrice(product, user.role);
       if (item.bulkPriceId) {
         const bulk = product.bulkPrices.find(b => b.id === item.bulkPriceId);
-        if (bulk) price = bulk.price;
+        price = (bulk?.price ?? product.price) * markup;
+      } else {
+        subtotal += Number(price) * Number(item.quantity);
+        continue;
       }
       
-      subtotal += (Number(price) * Number(markup)) * Number(item.quantity);
+      subtotal += Number(price) * Number(item.quantity);
     }
 
     const subtotalRounded = Math.ceil(subtotal / 5) * 5;
