@@ -791,26 +791,21 @@ export function CartClient({ className, cart: _unusedCart }: CartClientProps) {
               name={user.name || 'User'}
               onSuccess={async () => {
                 try {
-                  // Check for affiliate referral and credit commission
-                  const affiliateReferral = getStoredAffiliateReferral();
-                  if (affiliateReferral) {
-                    try {
-                      const commissionResponse = await axios.post('/api/affiliate/commission', {
-                        affiliateId: affiliateReferral.affiliateId,
-                        amount: checkoutData.amount,
-                        orderId: checkoutData.cartId,
-                        cartId: checkoutData.cartId,
-                      });
-                      if (commissionResponse.data.success) {
-                        toast.success(`Affiliate commission credited: ₦${commissionResponse.data.commission.toFixed(2)}`);
-                      }
-                    } catch (commissionError) {
-                      console.error('Failed to credit affiliate commission:', commissionError);
-                      // Don't show error toast to user as payment was successful
-                    }
+                  const confirmation = await axios.post('/api/payment?action=confirm', {
+                    tx_ref: checkoutData.tx_ref,
+                    method: 'monnify',
+                  });
+                  if (!confirmation.data?.success) {
+                    throw new Error(confirmation.data?.message || "Payment could not be verified.");
+                  }
+                  toast.success("Payment verified and order marked as paid.");
+                  if (confirmation.data.pharmacyNotified === false) {
+                    toast.warning("Payment was confirmed, but the pharmacy notification email could not be sent.");
                   }
                 } catch (error) {
-                  console.error('Error in payment success handler:', error);
+                  console.error('Payment confirmation failed:', error);
+                  toast.error('Payment could not be verified. Your cart is preserved; contact the pharmacy before retrying.');
+                  return;
                 }
 
                 clearCart();

@@ -29,11 +29,14 @@ export async function POST(req: NextRequest) {
       if (!confirm_tx_ref) return NextResponse.json({ error: "tx_ref is required" }, { status: 400 });
       const existingPayment = await prisma.payment.findUnique({
         where: { tx_ref: confirm_tx_ref },
-        select: { cart: { select: { userId: true } } },
+        select: { cart: { select: { userId: true, status: true } } },
       });
       if (!existingPayment) return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
       if (!isStaff && existingPayment.cart.userId !== sessionUser.id) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+      }
+      if (existingPayment.cart.status === "paid" || existingPayment.cart.status === "completed") {
+        return NextResponse.json({ success: true, message: "Payment was already verified." });
       }
 
       // Verification Logic
@@ -109,6 +112,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      let pharmacyNotified: boolean | undefined;
       if (isVerified) {
         const payment = await prisma.payment.findUnique({ 
           where: { tx_ref: confirm_tx_ref },
@@ -125,10 +129,13 @@ export async function POST(req: NextRequest) {
         });
 
         if (payment && payment.cart) {
-          await prisma.cart.update({
-            where: { id: payment.cartId },
+          const cartPaid = await prisma.cart.updateMany({
+            where: { id: payment.cartId, status: { notIn: ["paid", "completed"] } },
             data: { status: "paid" },
           });
+          if (cartPaid.count !== 1) {
+            return NextResponse.json({ success: true, message: "Payment was already verified." });
+          }
           await prisma.payment.update({
             where: { tx_ref: confirm_tx_ref },
             data: { method: method || "online" }
@@ -180,6 +187,21 @@ export async function POST(req: NextRequest) {
             }
           }
 
+          if (method === "monnify") {
+            const adminEmail = process.env.GOOGLE_EMAIL ?? 'adepojuololade2020@gmail.com';
+            const notification = await sendOrderNotification(adminEmail, {
+              status: "paid",
+              tx_ref: confirm_tx_ref,
+              amount: payment.amount,
+              method: "Monnify",
+              payeeName: payment.cart.user?.name || "Customer",
+            });
+            pharmacyNotified = Boolean(notification);
+            if (!pharmacyNotified) {
+              console.error(`Pharmacy notification email failed for Monnify payment ${confirm_tx_ref}.`);
+            }
+          }
+
           // Send confirmation email to user
           if (payment.cart.user?.email) {
             await sendPaymentConfirmationEmail(payment.cart.user.email, {
@@ -193,7 +215,11 @@ export async function POST(req: NextRequest) {
             });
           }
 
-          return NextResponse.json({ success: true, message: "Payment confirmed" });
+          return NextResponse.json({
+            success: true,
+            message: "Payment confirmed",
+            pharmacyNotified: method === "monnify" ? pharmacyNotified === true : undefined,
+          });
         }
       }
       
