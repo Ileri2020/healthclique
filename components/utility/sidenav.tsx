@@ -20,6 +20,7 @@ import { Login, Signup } from "../myComponents/subs";
 import { LocalSalesSyncButton } from "@/components/utility/LocalSalesSyncButton";
 import { LocalOperationModeToggle } from "@/components/utility/LocalOperationModeToggle";
 
+const inventoryAnalyticsLink = { path: "/inventory/analytics", name: "Analytics", title: "Analytics", icon: LayoutGrid };
 const inventoryLinks = [
     { path: "/stock", name: "Stock", title: "Stock", icon: Package },
     { path: "/sales", name: "Sales", title: "Sales", icon: ShoppingCart },
@@ -28,7 +29,7 @@ const inventoryLinks = [
     { path: "/expenses", name: "Expenses", title: "Expenses", icon: DollarSign },
     { path: "/vitals", name: "Vitals", title: "Blood pressure tracker", icon: HeartPulse },
     { path: "/staff", name: "Staff signup", title: "Register a customer", icon: UserPlus },
-    { path: "/inventory/analytics", name: "Analytics", title: "Analytics", icon: LayoutGrid },
+    inventoryAnalyticsLink,
 ];
 
 const Sidenav = () => {
@@ -38,7 +39,9 @@ const Sidenav = () => {
     const inventoryMode = pathname.startsWith("/inventory/") || pathname.startsWith("/stock/") || pathname.startsWith("/sales/") || pathname.startsWith("/count") || pathname.startsWith("/expenses") || pathname === "/stock" || pathname === "/sales" || pathname.startsWith("/vitals") || pathname.startsWith("/staff");
     const canAccessInventory = session?.user?.role === "admin" || session?.user?.role === "staff";
     const canManageUsers = session?.user?.role === "admin" || session?.user?.role === "staff";
-    const navigationLinks = inventoryMode ? inventoryLinks.filter((link) => (link.path !== "/staff" || canManageUsers) && (link.path !== "/inventory/analytics" || canAccessInventory)) : Links.Links;
+    const navigationLinks = inventoryMode
+        ? inventoryLinks.filter((link) => (link.path !== "/staff" || canManageUsers) && (link.path !== "/inventory/analytics" || canAccessInventory))
+        : [...Links.Links, ...(canAccessInventory ? [inventoryAnalyticsLink] : [])];
     const [categories, setCategories] = useState<any[]>([]);
     const [concerns, setConcerns] = useState<string[]>([]);
     const [open, setOpen] = useState(false);
@@ -108,6 +111,7 @@ const Sidenav = () => {
                             {navigationLinks.map((link, index) => (
                                 (() => {
                                     const isActive = pathname === link.path || (link.path === "/stock" && pathname.startsWith("/stock/")) || (link.path === "/sales" && pathname.startsWith("/sales/")) || (link.path === "/count" && pathname.startsWith("/count/")) || (link.path === "/expenses" && pathname.startsWith("/expenses")) || (link.path === "/vitals" && pathname.startsWith("/vitals")) || (link.path === "/staff" && pathname.startsWith("/staff"));
+                                    const Icon = "icon" in link ? link.icon : undefined;
                                     return (
                                 <Link 
                                     href={link.path} 
@@ -117,7 +121,7 @@ const Sidenav = () => {
                                 >
                                     <div className="flex items-center gap-4">
                                         <div className={`p-2 rounded-xl border ${isActive ? "bg-white/20 border-white/30" : "bg-muted border-border group-hover:border-primary/30 group-hover:bg-primary/5"} transition-all`}>
-                                            {link.icon ? <link.icon className="h-5 w-5 shrink-0" aria-hidden="true" /> : link.name}
+                                            {Icon ? <Icon className="h-5 w-5 shrink-0" aria-hidden="true" /> : link.name}
                                         </div>
                                         <span className="font-bold tracking-tight">{link.title}</span>
                                     </div>
