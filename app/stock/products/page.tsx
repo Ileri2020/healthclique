@@ -48,6 +48,8 @@ export default function StockProductsPage() {
   const [history, setHistory] = useState<{ stocks: ProductHistoryEntry[]; sales: ProductHistoryEntry[] }>({ stocks: [], sales: [] })
   const [historyLoading, setHistoryLoading] = useState(false)
   const [productNames, setProductNames] = useState<string[]>([])
+  const [mergeProductNames, setMergeProductNames] = useState<string[]>([])
+  const [importedProductNames, setImportedProductNames] = useState<string[]>([])
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameFrom, setRenameFrom] = useState("")
   const [renameTo, setRenameTo] = useState("")
@@ -72,9 +74,29 @@ export default function StockProductsPage() {
 
   useEffect(() => {
     fetch("/api/inventory/products")
-      .then((response) => response.json())
+      .then((response) => {
+        if (!response.ok) throw new Error("Unable to load inventory product names")
+        return response.json()
+      })
       .then((data) => setProductNames(Array.isArray(data) ? data : []))
       .catch(() => setProductNames([]))
+  }, [])
+
+  useEffect(() => {
+    fetch("/api/inventory/products?withPrices=true")
+      .then((response) => {
+        if (!response.ok) throw new Error("Unable to load product options")
+        return response.json()
+      })
+      .then((data) => {
+        const options = Array.isArray(data) ? data : []
+        setMergeProductNames(options.map((item) => typeof item === "string" ? item : item.name))
+        setImportedProductNames(options.filter((item) => typeof item !== "string" && item.imported).map((item) => item.name))
+      })
+      .catch(() => {
+        setMergeProductNames([])
+        setImportedProductNames([])
+      })
   }, [])
 
   const filteredProducts = useMemo(() => {
@@ -143,7 +165,7 @@ export default function StockProductsPage() {
     : []
 
   const mergeTargetSuggestions = mergeTarget.trim().length >= 3
-    ? productNames.filter((name) => name !== mergeSource && name.toLowerCase().includes(mergeTarget.trim().toLowerCase())).slice(0, 8)
+    ? mergeProductNames.filter((name) => name !== mergeSource && name.toLowerCase().includes(mergeTarget.trim().toLowerCase())).slice(0, 8)
     : []
 
   const mergeProduct = async () => {
@@ -161,7 +183,9 @@ export default function StockProductsPage() {
       })
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || "Unable to merge products")
-      toast.success(`Merged '${mergeSource}' into '${target}'`)
+      toast.success(result?.pendingApproval
+        ? "Product merge submitted for admin approval"
+        : `Merged '${mergeSource}' into '${target}'`)
       setMergeOpen(false)
       setSelectedProduct(null)
       setMergeSource(null)
@@ -172,6 +196,13 @@ export default function StockProductsPage() {
       if (namesResponse.ok) {
         const names = await namesResponse.json()
         setProductNames(Array.isArray(names) ? names : [])
+      }
+      const optionsResponse = await fetch("/api/inventory/products?withPrices=true")
+      if (optionsResponse.ok) {
+        const options = await optionsResponse.json()
+        const list = Array.isArray(options) ? options : []
+        setMergeProductNames(list.map((item) => typeof item === "string" ? item : item.name))
+        setImportedProductNames(list.filter((item) => typeof item !== "string" && item.imported).map((item) => item.name))
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to merge products")
@@ -255,7 +286,7 @@ export default function StockProductsPage() {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><GitMerge className="h-5 w-5 text-amber-500" />Merge product records</DialogTitle>
-          <DialogDescription>Move saved stock, sales, count, and shelf records for <strong className="text-foreground">{mergeSource}</strong> to another product.</DialogDescription>
+          <DialogDescription>Merge saved inventory and catalog data for <strong className="text-foreground">{mergeSource}</strong> into the selected product. Imported products are available as targets.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="relative">
@@ -269,9 +300,9 @@ export default function StockProductsPage() {
               onChange={(event) => { setMergeTarget(event.target.value); setMergeSuggestionsOpen(event.target.value.trim().length >= 3) }}
               onBlur={() => window.setTimeout(() => setMergeSuggestionsOpen(false), 150)}
             />
-            {mergeSuggestionsOpen && mergeTargetSuggestions.length ? <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">{mergeTargetSuggestions.map((name) => <button key={name} type="button" className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onMouseDown={(event) => { event.preventDefault(); setMergeTarget(name); setMergeSuggestionsOpen(false) }}>{name}</button>)}</div> : null}
+            {mergeSuggestionsOpen && mergeTargetSuggestions.length ? <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">{mergeTargetSuggestions.map((name) => <button key={name} type="button" className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onMouseDown={(event) => { event.preventDefault(); setMergeTarget(name); setMergeSuggestionsOpen(false) }}><span>{name}</span>{importedProductNames.some((importedName) => importedName.toLowerCase() === name.toLowerCase()) ? <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">Imported</span> : null}</button>)}</div> : null}
           </div>
-          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">This will update existing stock, sales, stock-count, and shelf references to the selected target product.</p>
+          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">This merges the catalog records and their linked store data. Stocked retail pricing is retained, images are combined, and the imported description is preferred. Conflicting categories are merged globally, reassigning all products in those categories to the imported category when one is selected.</p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setMergeOpen(false)} disabled={mergeSaving}>Cancel</Button>

@@ -5,8 +5,16 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url)
     const withPrices = searchParams.get("withPrices") === "true"
-    const catalogProductsPromise: Promise<Array<{ id: string; name: string; price: number }>> = withPrices
-      ? prisma.product.findMany({ select: { id: true, name: true, price: true } })
+    const catalogProductsPromise: Promise<Array<{
+      id: string
+      name: string
+      price: number
+      webPrice: number | null
+      mergedFromWebProductId: string | null
+    }>> = withPrices
+      ? prisma.product.findMany({
+          select: { id: true, name: true, price: true, webPrice: true, mergedFromWebProductId: true },
+        })
       : Promise.resolve([])
 
     const [inventoryStocks, inventorySales, catalogProducts] = await Promise.all([
@@ -15,16 +23,26 @@ export async function GET(req: Request) {
       catalogProductsPromise,
     ])
 
-    const productById = new Map(catalogProducts.map((product) => [product.id, product]))
+    const productById = new Map<string, (typeof catalogProducts)[number]>(
+      catalogProducts.map((product) => [product.id, product])
+    )
     const canonicalName = (name: string, productId: string | null) =>
       (productId ? productById.get(productId)?.name : undefined)?.trim() || name.trim()
 
     if (withPrices) {
-      const nameMap = new Map<string, { name: string; price?: number; productId?: string }>()
+      const nameMap = new Map<string, { name: string; price?: number; productId?: string; imported?: boolean }>()
 
       for (const p of catalogProducts) {
         if (p.name?.trim()) {
-          nameMap.set(p.name.trim().toLowerCase(), { name: p.name.trim(), price: p.price, productId: p.id })
+          const key = p.name.trim().toLowerCase()
+          const existing = nameMap.get(key)
+          nameMap.set(key, {
+            ...existing,
+            name: p.name.trim(),
+            price: p.price,
+            productId: p.id,
+            imported: Boolean(existing?.imported || p.webPrice != null || p.mergedFromWebProductId != null),
+          })
         }
       }
       for (const s of inventorySales) {
@@ -56,15 +74,9 @@ export async function GET(req: Request) {
       return NextResponse.json(list)
     }
 
-    const names = Array.from(
-      new Set(
-        [...inventoryStocks, ...inventorySales]
-          .map((stock) => typeof stock?.productName === "string"
-            ? canonicalName(stock.productName, stock.productId)
-            : undefined)
-          .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
-      )
-    ).sort()
+    const inventoryNames = [...inventoryStocks, ...inventorySales]
+      .map((row) => canonicalName(row.productName, row.productId))
+    const names = Array.from(new Set(inventoryNames.filter((name) => name.length > 0))).sort()
 
     return NextResponse.json(names)
   } catch (error) {

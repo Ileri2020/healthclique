@@ -180,7 +180,7 @@ export default function InventoryAnalyticsPage() {
   const [mergeSource, setMergeSource] = useState<string | null>(null)
   const [mergeTarget, setMergeTarget] = useState("")
   const [merging, setMerging] = useState(false)
-  const [allProducts, setAllProducts] = useState<Array<{ name: string; price?: number }>>([])
+  const [allProducts, setAllProducts] = useState<Array<{ name: string; price?: number; imported?: boolean }>>([])
   const [selectedMergeProducts, setSelectedMergeProducts] = useState<string[]>([])
   const [pendingMerges, setPendingMerges] = useState<Array<{ id: string; sourceNames: string[]; targetName: string; status: string; requestedByName?: string; createdAt: string }>>([])
   const [approvingMergeId, setApprovingMergeId] = useState<string | null>(null)
@@ -258,7 +258,9 @@ export default function InventoryAnalyticsPage() {
       .then((items: any) => {
         if (Array.isArray(items)) {
           const formatted = items.map((it) =>
-            typeof it === "string" ? { name: it } : { name: it.name, price: it.price }
+            typeof it === "string"
+              ? { name: it }
+              : { name: it.name, price: it.price, imported: it.imported === true }
           )
           setAllProducts(formatted)
         }
@@ -952,6 +954,7 @@ export default function InventoryAnalyticsPage() {
             </DialogTitle>
             <DialogDescription>
               Search and tick checkboxes for duplicate versions to combine into 1 product.
+              Imported products are selectable. Stocked retail pricing is preserved over imported pricing; imported descriptions and images are carried into the surviving product.
               The <strong>last checked product</strong> is the preserved target name.
             </DialogDescription>
           </DialogHeader>
@@ -1004,7 +1007,14 @@ export default function InventoryAnalyticsPage() {
                               checked={isChecked}
                               onChange={() => toggleMergeProduct(item.name)}
                             />
-                            <span className="font-medium text-foreground">{item.name}</span>
+                            <span className="flex items-center gap-2 font-medium text-foreground">
+                              {item.name}
+                              {item.imported ? (
+                                <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                  Imported
+                                </span>
+                              ) : null}
+                            </span>
                           </label>
 
                           <div className="flex items-center gap-2">
@@ -1069,7 +1079,7 @@ export default function InventoryAnalyticsPage() {
             )}
 
             <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-800 dark:text-amber-300">
-              <strong>Note:</strong> All past stock intake, sales ledger entries, and shelf assignments for the selected duplicate products will be permanently updated to the preserved target name.
+              <strong>Note:</strong> Catalog records and linked store data will be merged. Stocked retail pricing is retained, images are combined, and imported descriptions are preferred. Conflicting categories are merged globally, reassigning all products in those categories to the imported category when one is selected. Past stock, sales, count, and shelf references will also be updated.
             </div>
           </div>
 

@@ -74,7 +74,7 @@ function positivePrice(value: number | null | undefined): number | undefined {
     return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function getStockRetailPrice(product: ProductWithStock): number | undefined {
+export function getStockRetailPrice(product: ProductWithStock): number | undefined {
     const stock = product.inventoryStocks?.[0];
     if (!stock) return undefined;
 

@@ -13,7 +13,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (!pending) return NextResponse.json({ error: "Pending merge not found" }, { status: 404 })
   if (pending.status !== "pending") return NextResponse.json({ error: "Merge is not pending" }, { status: 409 })
 
-  await mergeInventoryProductNames(pending.sourceNames, pending.targetName)
+  await mergeInventoryProductNames(pending.sourceNames, pending.targetName, { mergeCatalogProducts: true })
   const updated = await prisma.pendingProductMerge.update({
     where: { id },
     data: {

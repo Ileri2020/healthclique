@@ -46,7 +46,7 @@ export async function POST(req: Request) {
       })
     }
 
-    const result = await mergeInventoryProductNames(filteredSources, target)
+    const result = await mergeInventoryProductNames(filteredSources, target, { mergeCatalogProducts: true })
     return NextResponse.json({
       success: true,
       sourceProductName: filteredSources[0],
